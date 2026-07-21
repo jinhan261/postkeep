@@ -1,0 +1,16 @@
+node_modules
+.wxt
+.output
+release
+store
+coverage
+.wrangler
+.tmp-chrome-*
+
+# OS / logs / secrets (defensive)
+.DS_Store
+*.log
+.env
+.env.*
+*.pem
+*.key

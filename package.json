@@ -1,0 +1,37 @@
+{
+  "name": "xstash",
+  "private": true,
+  "description": "Export X posts and Articles to Markdown, PDF, or Notion.",
+  "type": "module",
+  "version": "1.0.0",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "build:store": "node scripts/build-store.mjs",
+    "postinstall": "wxt prepare",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm test && npm run typecheck && npm run build",
+    "check:store": "npm run check && npm run build:store"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.10",
+    "wxt": "0.20.27"
+  },
+  "dependencies": {
+    "jszip": "3.10.1"
+  },
+  "overrides": {
+    "adm-zip": "0.6.0",
+    "brace-expansion": "1.1.16",
+    "esbuild": "0.28.1",
+    "shell-quote": "1.10.0",
+    "tmp": "0.2.7",
+    "uuid": "11.1.1"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "data": {
+    "tweetResult": {
+      "result": {
+        "__typename": "Tweet",
+        "rest_id": "1900000000000000001",
+        "core": {
+          "user_results": {
+            "result": {
+              "__typename": "User",
+              "core": {
+                "name": "Example Author",
+                "screen_name": "example_author"
+              },
+              "avatar": {
+                "image_url": "https://example.com/avatar.png"
+              }
+            }
+          }
+        },
+        "legacy": {
+          "created_at": "Thu Jan 02 03:04:05 +0000 2026",
+          "full_text": "A synthetic post used only for parser tests.\n\nIt contains a second paragraph.",
+          "favorite_count": 6,
+          "retweet_count": 2,
+          "reply_count": 1,
+          "quote_count": 0,
+          "bookmark_count": 3
+        },
+        "views": {
+          "count": "42",
+          "state": "EnabledWithCount"
+        }
+      }
+    }
+  }
+}

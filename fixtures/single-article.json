@@ -1,0 +1,139 @@
+{
+  "data": {
+    "tweetResult": {
+      "result": {
+        "__typename": "Tweet",
+        "rest_id": "1900000000000000002",
+        "core": {
+          "user_results": {
+            "result": {
+              "__typename": "User",
+              "core": {
+                "name": "Example Writer",
+                "screen_name": "example_writer"
+              },
+              "avatar": {
+                "image_url": "https://example.com/writer.png"
+              }
+            }
+          }
+        },
+        "legacy": {
+          "created_at": "Fri Jan 03 04:05:06 +0000 2026",
+          "full_text": "https://x.com/i/article/example",
+          "favorite_count": 21,
+          "retweet_count": 5,
+          "reply_count": 3,
+          "quote_count": 1,
+          "bookmark_count": 8
+        },
+        "views": {
+          "count": "9809",
+          "state": "EnabledWithCount"
+        },
+        "article": {
+          "article_results": {
+            "result": {
+              "title": "Building a local-first archive",
+              "content_state": {
+                "blocks": [
+                  {
+                    "key": "heading",
+                    "type": "header-two",
+                    "text": "Why local-first matters",
+                    "inlineStyleRanges": [],
+                    "entityRanges": []
+                  },
+                  {
+                    "key": "paragraph",
+                    "type": "unstyled",
+                    "text": "Keep useful information in formats you control.",
+                    "inlineStyleRanges": [
+                      { "offset": 0, "length": 4, "style": "Bold" }
+                    ],
+                    "entityRanges": []
+                  },
+                  {
+                    "key": "list-one",
+                    "type": "unordered-list-item",
+                    "depth": 0,
+                    "text": "Preserve the original structure",
+                    "inlineStyleRanges": [],
+                    "entityRanges": []
+                  },
+                  {
+                    "key": "list-two",
+                    "type": "unordered-list-item",
+                    "depth": 0,
+                    "text": "Keep images with the document",
+                    "inlineStyleRanges": [],
+                    "entityRanges": []
+                  },
+                  {
+                    "key": "media",
+                    "type": "atomic",
+                    "text": " ",
+                    "inlineStyleRanges": [],
+                    "entityRanges": [
+                      { "offset": 0, "length": 1, "key": 0 }
+                    ]
+                  },
+                  {
+                    "key": "code",
+                    "type": "atomic",
+                    "text": " ",
+                    "inlineStyleRanges": [],
+                    "entityRanges": [
+                      { "offset": 0, "length": 1, "key": 1 }
+                    ]
+                  }
+                ],
+                "entityMap": [
+                  {
+                    "key": "0",
+                    "value": {
+                      "type": "MEDIA",
+                      "mutability": "Immutable",
+                      "data": {
+                        "mediaItems": [
+                          { "mediaId": "1900000000000000003" }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "key": "1",
+                    "value": {
+                      "type": "MARKDOWN",
+                      "mutability": "Mutable",
+                      "data": {
+                        "markdown": "```text\narchive --format markdown\n```"
+                      }
+                    }
+                  }
+                ]
+              },
+              "cover_media": {
+                "media_info": {
+                  "original_img_url": "https://pbs.twimg.com/media/example-cover.jpg",
+                  "original_img_width": 1600,
+                  "original_img_height": 900
+                }
+              },
+              "media_entities": [
+                {
+                  "media_id": "1900000000000000003",
+                  "media_info": {
+                    "original_img_url": "https://pbs.twimg.com/media/example-body.png",
+                    "original_img_width": 1200,
+                    "original_img_height": 800
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

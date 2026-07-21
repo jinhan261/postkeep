@@ -1,0 +1,11 @@
+{
+  "id": "1900000000000000002",
+  "handle": "example_writer",
+  "name": "Example Writer",
+  "title": "Building a local-first archive",
+  "likes": 21,
+  "views": 9809,
+  "coverIncludes": "example-cover",
+  "bodyImageIncludes": "example-body",
+  "minBlocks": 4
+}

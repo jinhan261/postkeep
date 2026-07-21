@@ -1,0 +1,7 @@
+{
+  "id": "1900000000000000001",
+  "handle": "example_author",
+  "name": "Example Author",
+  "textIncludes": "synthetic post used only for parser tests",
+  "likes": 6
+}

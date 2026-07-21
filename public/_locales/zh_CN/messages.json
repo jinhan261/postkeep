@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "XStash"
+  },
+  "extensionDescription": {
+    "message": "将 X 帖子和长文保存为 Markdown、PDF，或归档到您的 Notion 工作区。"
+  }
+}
