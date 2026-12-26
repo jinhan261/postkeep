@@ -1,291 +1,356 @@
+import { browser } from 'wxt/browser';
+import { resolveLanguage, type Language } from '@/lib/i18n';
+import { isDetailPath } from '@/lib/ids';
+import { sendToBackground, type PageAction, type PageInfoReply, type PageMarkdown, type PageRequest } from '@/lib/messages';
+import type { FilenameStyle } from '@/lib/naming';
+import type { NotionValidationResult } from '@/lib/notion/client';
 import {
-  getSettings, setSettings, parseNotionId, resolveExportFormats, PRIVACY_CONSENT_VERSION,
+  disconnectNotion, getSettings, setSettings, parseNotionId, resolveExportFormats, PRIVACY_CONSENT_VERSION,
   type ExportFormat, type Settings,
 } from '@/lib/settings';
-import { sendNotionValidation } from '@/lib/notion/messaging';
-import type { NotionValidationResult } from '@/lib/notion/client';
+import { COPY, type PopupCopy } from './copy';
 
-type Language = 'zh' | 'en';
-type NotionConnectionState = 'disconnected' | 'checking' | 'connected' | 'error';
-type CopyKey = keyof typeof COPY.zh;
+type View = 'welcome' | 'export' | 'settings';
+type TextKey = { [K in keyof PopupCopy]: PopupCopy[K] extends string ? K : never }[keyof PopupCopy];
 
-const COPY = {
-  zh: {
-    subtitle: 'X 内容导出与归档', formatsEyebrow: '第一步', formatsTitle: '选择保存方式',
-    formatsHelp: '可多选；X 页面菜单只显示你选中的方式。',
-    markdownDesc: '本地文件 · 图片打包', pdfDesc: 'A4 文档 · 图片内嵌', notionDesc: '保存到你的工作区',
-    notionEyebrow: 'NOTION · 可选配置',
-    notionTitle: '连接你的工作区', connected: '已连接', disconnected: '未连接', checking: '验证中…', attention: '需检查',
-    tokenHint: '仅保存在此 Chrome；不跨设备同步', parentLabel: '父页面', parentHint: 'URL 或 32 位 ID',
-    parentPlaceholder: '粘贴 Notion 页面链接', parentShort: '父页面', databaseShort: '数据库',
-    unset: '未设置', localReady: '已验证 · 本机保存', pending: '待创建', created: '已创建',
-    privacyEyebrow: '隐私承诺', privacyTitle: '您的内容不经过我们的服务器',
-    privacyCopy: 'Markdown 与 PDF 完全在浏览器本地生成。只有当您主动选择 Notion 时，所选内容和图片才会直接发送到您的 Notion 工作区。Token 仅保存在此 Chrome 配置中，不会同步或上传给我们。我们没有服务器，不收集、上传、出售或分析您的数据。',
-    consentTitle: '我已阅读并同意', consentHelp: '同意后 XStash 才会读取您当前查看的 X 页面内容。',
-    save: '保存并启用', saving: '正在保存…', validating: '正在验证 Notion…', saved: '设置已保存。请刷新已打开的 X 页面，然后点击分享旁的 XStash 标记。',
-    formatsError: '请至少选择一种保存方式。',
-    tokenRequired: '选择 Notion 后，请填写 Integration Token。',
-    parentRequired: '选择 Notion 后，请填写父页面 URL 或 ID。',
-    parentError: '无法识别父页面，请粘贴完整 URL 或 32 位页面 ID。',
-    invalidToken: 'Integration Token 无效，请检查后重试。',
-    parentAccessError: '无法访问该父页面。请确认页面 ID 正确，并在 Notion「连接」中添加此集成。',
-    notionNetworkError: '无法连接 Notion，请检查网络后重试。',
-    notionServiceError: 'Notion 暂时无法验证此配置，请稍后重试。',
-    consentError: '请先阅读并勾选隐私说明，XStash 才能读取页面内容。', saveError: '保存失败，请重试。',
-    notionGuideTitle: '如何配置 Notion',
-    notionStep1: '在 <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">Notion Integrations</a> 创建内部集成并复制 Token。',
-    notionStep2: '打开目标父页面，在「连接」中添加该集成。',
-    notionStep3: '首次导出会自动创建「XStash Archive」数据库。',
-    nextStepEyebrow: '第二步', nextStepTitle: '保存后回到 X',
-    nextStepText: '刷新内容详情页，点击分享旁的 XStash 标记。',
-    disclaimer: 'XStash 是独立工具，与 X Corp. 或 Notion 无隶属关系。',
-  },
-  en: {
-    subtitle: 'Export and archive X content', formatsEyebrow: 'STEP ONE', formatsTitle: 'Choose how to save',
-    formatsHelp: 'Select one or more. The X menu shows only your choices.',
-    markdownDesc: 'Local file · images bundled', pdfDesc: 'A4 document · images embedded', notionDesc: 'Save to your workspace',
-    notionEyebrow: 'NOTION · OPTIONAL SETUP',
-    notionTitle: 'Connect your workspace', connected: 'Connected', disconnected: 'Not connected', checking: 'Checking…', attention: 'Needs attention',
-    tokenHint: 'Saved only in this Chrome profile; never synced to another device', parentLabel: 'Parent page', parentHint: 'URL or 32-character ID',
-    parentPlaceholder: 'Paste a Notion page URL', parentShort: 'Parent', databaseShort: 'Database',
-    unset: 'Not set', localReady: 'Verified · saved locally', pending: 'Created on export', created: 'Created',
-    privacyEyebrow: 'PRIVACY PROMISE', privacyTitle: 'Your content never passes through our servers',
-    privacyCopy: 'Markdown and PDF are generated entirely in your browser. Only when you choose Notion is the selected content sent directly to your Notion workspace. Your token stays in this Chrome profile and is never synced or uploaded to us. We run no data server and never collect, upload, sell, or analyze your data.',
-    consentTitle: 'I have read and agree', consentHelp: 'XStash reads the current X page only after you consent.',
-    save: 'Save and enable', saving: 'Saving…', validating: 'Checking Notion…', saved: 'Settings saved. Reload any open X page, then click the XStash mark beside Share.',
-    formatsError: 'Select at least one save format.',
-    tokenRequired: 'Enter an Integration Token when Notion is selected.',
-    parentRequired: 'Enter a parent page URL or ID when Notion is selected.',
-    parentError: 'We could not read that parent page. Paste a full URL or 32-character page ID.',
-    invalidToken: 'That Integration Token is invalid. Check it and try again.',
-    parentAccessError: 'That parent page is not accessible. Check the ID and add this integration under Notion Connections.',
-    notionNetworkError: 'Could not reach Notion. Check your connection and try again.',
-    notionServiceError: 'Notion could not verify this setup right now. Try again later.',
-    consentError: 'Read and accept the privacy notice before XStash can read page content.', saveError: 'Could not save settings. Try again.',
-    notionGuideTitle: 'How to configure Notion',
-    notionStep1: 'Create an internal integration at <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">Notion Integrations</a> and copy its token.',
-    notionStep2: 'Open the parent page and add your integration under Connections.',
-    notionStep3: 'The first export creates an “XStash Archive” database automatically.',
-    nextStepEyebrow: 'STEP TWO', nextStepTitle: 'Return to X after saving',
-    nextStepText: 'Reload the content detail page, then click the XStash mark beside Share.',
-    disclaimer: 'XStash is an independent tool and is not affiliated with X Corp. or Notion.',
-  },
-} as const;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-let language: Language = 'zh';
-let currentSettings: Settings = {};
-let notionConnectionState: NotionConnectionState = 'disconnected';
+let settings: Settings = {};
+let language: Language = 'en';
+let view: View = 'welcome';
+let editingNotion = false;
+let tab: { id?: number; url?: string } | undefined;
+const t = () => COPY[language];
 
-const t = (key: CopyKey): string => COPY[language][key];
+const isConnected = () => !!settings.notionToken && !!settings.notionParentPageId;
+const hasConsent = () => settings.privacyConsentVersion === PRIVACY_CONSENT_VERSION;
 
-function compactId(id?: string): string {
-  if (!id) return t('unset');
-  return id.length > 16 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+function setFeedback(id: string, message = '', kind: 'ok' | 'warning' | 'error' = 'ok'): void {
+  const el = $(id);
+  el.textContent = message;
+  el.hidden = !message;
+  el.classList.toggle('error', kind === 'error');
+  el.classList.toggle('warning', kind === 'warning');
 }
+
+// Views ---------------------------------------------------------------------------------
 
 function applyLanguage(next: Language): void {
   language = next;
   document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
-    el.textContent = t(el.dataset.i18n as CopyKey);
-  });
-  document.querySelectorAll<HTMLElement>('[data-i18n-html]').forEach((el) => {
-    el.innerHTML = t(el.dataset.i18nHtml as CopyKey);
-  });
-  document.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((el) => {
-    el.placeholder = t(el.dataset.i18nPlaceholder as CopyKey);
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-language]').forEach((button) => {
+  for (const el of all('[data-i18n]')) el.textContent = t()[el.dataset.i18n as TextKey];
+  for (const button of all<HTMLButtonElement>('[data-language]')) {
     button.setAttribute('aria-pressed', String(button.dataset.language === next));
+  }
+  $('openSettings').title = t().settings;
+  $('openSettings').setAttribute('aria-label', t().settings);
+  $('closeSettings').setAttribute('aria-label', t().back);
+  resetDisconnect();
+  renderNotion();
+}
+
+function show(next: View): void {
+  view = next;
+  for (const id of ['welcome', 'export', 'settings'] as const) $(id).hidden = id !== next;
+  $('openSettings').hidden = next !== 'export';
+  if (next === 'export') void renderExport();
+  window.scrollTo(0, 0);
+}
+
+function renderNotion(): void {
+  const wanted = $<HTMLInputElement>('notionToggle').checked;
+  const connected = isConnected();
+  $('notionState').textContent = connected ? t().notionOn : t().notionOff;
+  $('notionForm').hidden = !wanted || (connected && !editingNotion);
+  $('notionConnected').hidden = !connected || editingNotion;
+}
+
+function renderSettings(): void {
+  const formats = resolveExportFormats(settings);
+  for (const input of all<HTMLInputElement>('input[name="format"]')) input.checked = formats.includes(input.value as ExportFormat);
+  $<HTMLSelectElement>('filenameStyle').value = settings.filenameStyle ?? 'title';
+  $<HTMLInputElement>('frontmatter').checked = settings.markdownFrontmatter === true;
+  $<HTMLInputElement>('parent').value = settings.notionParentPageId ?? '';
+  $<HTMLInputElement>('token').value = '';
+  renderNotion();
+}
+
+// Export view ---------------------------------------------------------------------------
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `undefined` means that XStash is not running on that page. */
+async function askTab<T>(id: number | undefined, request: PageRequest): Promise<T | null | undefined> {
+  if (id === undefined) return undefined;
+  try { return await browser.tabs.sendMessage(id, request) as T; } catch { return undefined; } // no content script there
+}
+const askPage = <T>(request: PageRequest) => askTab<T>(tab?.id, request);
+
+/** The first action is the main one. */
+function showEmpty(title: string, text: string, ...actions: { label: string; run: () => void }[]): void {
+  $('post').hidden = true;
+  $('empty').hidden = false;
+  $('emptyTitle').textContent = title;
+  $('emptyText').textContent = text;
+  $('emptyActions').hidden = !actions.length;
+  $('emptyActions').replaceChildren(...actions.map(({ label, run }, i) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: i ? '' : 'primary', textContent: label });
+    button.addEventListener('click', run);
+    return button;
+  }));
+}
+
+/** X pages opened before XStash was installed or updated: it cannot work there until they are reloaded. */
+async function findStaleTabs(): Promise<number[]> {
+  const tabs = await browser.tabs.query({ url: ['*://x.com/*', '*://twitter.com/*'] });
+  const stale = await Promise.all(tabs.filter(({ id, discarded }) => id !== undefined && !discarded).map(async ({ id }) => {
+    // A page that is slow to answer is running XStash, so it does not count.
+    const answer = await Promise.race([askTab<PageInfoReply>(id, { type: 'xstash:page-info' }), pause(1000).then(() => null)]);
+    return answer === undefined ? id! : null;
+  }));
+  return stale.filter((id): id is number => id !== null);
+}
+
+/** Only the latest rendering may touch the view; an earlier one can still be waiting for its page. */
+let rendering = 0;
+
+async function renderExport(): Promise<void> {
+  const current = (rendering += 1);
+  const outdated = () => current !== rendering || view !== 'export';
+  setFeedback('exportFeedback');
+  [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  // Only X tabs expose their address to XStash; everything else reads as undefined.
+  const url = tab?.url && /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//.test(tab.url) ? new URL(tab.url) : null;
+  const openX = { label: t().openX, run: () => { void browser.tabs.create({ url: 'https://x.com/' }); } };
+  if (!url) {
+    showEmpty(t().readyTitle, t().readyText, openX);
+    const stale = await findStaleTabs();
+    if (outdated() || !stale.length) return;
+    showEmpty(t().readyTitle, t().readyText, {
+      label: t().reloadTabs(stale.length),
+      run: () => {
+        void Promise.allSettled(stale.map((id) => browser.tabs.reload(id))).then(() => {
+          showEmpty(t().readyTitle, t().readyText, openX);
+          setFeedback('exportFeedback', t().reloadedTabs);
+        });
+      },
+    }, openX);
+    return;
+  }
+
+  const reload = { label: t().reload, run: () => { void browser.tabs.reload(tab!.id!).then(() => window.close()); } };
+  const ask = () => askPage<PageInfoReply>({ type: 'xstash:page-info' });
+  let info = await ask();
+  // X may still be loading the post: wait for it instead of blaming the page.
+  for (let tries = 0; info && 'loading' in info; tries += 1) {
+    if (outdated()) return;
+    if (tries === LOADING_TRIES) { showEmpty(t().unreadableTitle, t().unreadableText, reload); return; }
+    if (!tries) showEmpty(t().loadingTitle, t().loadingText);
+    await pause(500);
+    info = await ask();
+  }
+  if (outdated()) return;
+  if (info === undefined || (info === null && isDetailPath(url.pathname))) {
+    showEmpty(t().reloadTitle, t().reloadText, reload);
+    return;
+  }
+  if (info === null) { showEmpty(t().notDetailTitle, t().notDetailText); return; }
+
+  const formats = resolveExportFormats(settings);
+  $('empty').hidden = true;
+  $('post').hidden = false;
+  $('postTitle').textContent = info.title;
+  $('postMeta').textContent = `${t().kinds[info.kind]} · @${info.handle}`;
+  $('threadRow').hidden = info.threadLength < 2;
+  $('threadLabel').textContent = t().thread(info.threadLength);
+  for (const button of all<HTMLButtonElement>('[data-export]')) button.hidden = !formats.includes(button.dataset.export as ExportFormat);
+}
+
+/** Half-second waits before a post counts as unreadable. */
+const LOADING_TRIES = 16;
+
+const wholeThread = () => !$('threadRow').hidden && $<HTMLInputElement>('thread').checked;
+
+$('copy').addEventListener('click', async () => {
+  const result = await askPage<PageMarkdown>({ type: 'xstash:page-markdown', thread: wholeThread() });
+  const copied = !!result && await navigator.clipboard.writeText(result.markdown).then(() => true, () => false);
+  if (!copied) setFeedback('exportFeedback', t().copyFailed, 'error');
+  else if (result.note) setFeedback('exportFeedback', `${t().copied}${language === 'zh' ? '。' : '. '}${result.note}`, 'warning');
+  else setFeedback('exportFeedback', t().copied);
+});
+
+for (const button of all<HTMLButtonElement>('[data-export]')) {
+  button.addEventListener('click', async () => {
+    const started = await askPage<boolean>({ type: 'xstash:page-export', action: button.dataset.export as PageAction, thread: wholeThread() });
+    if (!started) { void renderExport(); return; }
+    setFeedback('exportFeedback', t().started);
+    setTimeout(() => window.close(), 1200);
   });
-  renderStatus();
 }
 
-function setFeedback(message = '', error = false): void {
-  const el = $('feedback');
-  el.textContent = message;
-  el.hidden = !message;
-  el.classList.toggle('error', error);
+// Settings view: each control saves by itself -----------------------------------------------
+
+let savedTimer: ReturnType<typeof setTimeout> | undefined;
+async function save(patch: Partial<Settings>): Promise<boolean> {
+  const ok = await setSettings(patch).then(() => true, (error) => { console.error('[XStash] settings save failed', error); return false; });
+  if (ok) settings = await getSettings();
+  $('saved').textContent = ok ? t().saved : t().saveError;
+  $('saved').classList.toggle('error', !ok);
+  clearTimeout(savedTimer);
+  if (ok) savedTimer = setTimeout(() => { $('saved').textContent = ''; }, 1800);
+  return ok;
 }
 
-function setReady(id: string, ready: boolean): void {
-  $(id).classList.toggle('ready', ready);
-}
+const checkedFormats = () => all<HTMLInputElement>('input[name="format"]:checked')
+  .map((input) => input.value as ExportFormat)
+  .filter((format) => format !== 'notion' || isConnected()); // Notion counts once it is connected
 
-function selectedExportFormats(): ExportFormat[] {
-  return [...document.querySelectorAll<HTMLInputElement>('input[name="exportFormat"]:checked')]
-    .map((input) => input.value as ExportFormat);
-}
-
-function renderNotionVisibility(): void {
-  const notionEnabled = selectedExportFormats().includes('notion');
-  $('notionSettings').hidden = !notionEnabled;
-  $('notionGuide').hidden = !notionEnabled;
-  $<HTMLInputElement>('token').disabled = !notionEnabled;
-  $<HTMLInputElement>('parent').disabled = !notionEnabled;
-}
-
-function renderStatus(): void {
-  const configured = !!currentSettings.notionToken && !!currentSettings.notionParentPageId;
-  const connected = configured && notionConnectionState === 'connected';
-  const connectionLabel = !configured || notionConnectionState === 'disconnected' ? t('disconnected')
-    : notionConnectionState === 'checking' ? t('checking')
-      : connected ? t('connected') : t('attention');
-  $('connectionBadge').classList.toggle('connected', connected);
-  $('connectionText').textContent = connectionLabel;
-  $('tokenStatus').textContent = currentSettings.notionToken
-    ? connected ? t('localReady') : notionConnectionState === 'checking' ? t('checking') : t('attention')
-    : t('unset');
-  $('parentStatus').textContent = compactId(currentSettings.notionParentPageId);
-  $('databaseStatus').textContent = currentSettings.notionDbId ? `${t('created')} · ${compactId(currentSettings.notionDbId)}` : t('pending');
-  setReady('tokenStatusItem', connected);
-  setReady('parentStatusItem', connected);
-  setReady('databaseStatusItem', connected && !!currentSettings.notionDbId);
-}
-
-function notionValidationMessage(result: NotionValidationResult): string {
-  if ('ok' in result) return '';
-  if (result.error === 'invalid-token') return t('invalidToken');
-  if (result.error === 'parent-inaccessible') return t('parentAccessError');
-  if (result.error === 'network-error' || result.error === 'no-response') return t('notionNetworkError');
-  return t('notionServiceError');
-}
-
-async function render(validateExisting = true): Promise<void> {
-  currentSettings = await getSettings();
-  const formats = resolveExportFormats(currentSettings);
-  document.querySelectorAll<HTMLInputElement>('input[name="exportFormat"]').forEach((input) => {
-    input.checked = formats.includes(input.value as ExportFormat);
+for (const input of all<HTMLInputElement>('input[name="format"]')) {
+  input.addEventListener('change', () => {
+    editingNotion = false;
+    setFeedback('notionFeedback');
+    renderNotion();
+    if (input.value === 'notion' && !isConnected()) {
+      if (input.checked) $('token').focus();
+      return; // nothing to save until the connection is verified
+    }
+    void save({ exportFormats: checkedFormats() });
   });
-  $<HTMLInputElement>('token').value = currentSettings.notionToken ?? '';
-  $<HTMLInputElement>('parent').value = currentSettings.notionParentPageId ?? '';
-  $<HTMLInputElement>('consent').checked = currentSettings.privacyConsentVersion === PRIVACY_CONSENT_VERSION;
-  const canValidate = formats.includes('notion') && !!currentSettings.notionToken && !!currentSettings.notionParentPageId;
-  if (!canValidate) notionConnectionState = 'disconnected';
-  else if (validateExisting) notionConnectionState = 'checking';
-  applyLanguage(currentSettings.uiLanguage ?? 'zh');
-  renderNotionVisibility();
-  if (canValidate && validateExisting) {
-    const result = await sendNotionValidation(currentSettings.notionToken!, currentSettings.notionParentPageId!);
-    notionConnectionState = 'ok' in result ? 'connected' : 'error';
-    renderStatus();
-    if (!('ok' in result)) setFeedback(notionValidationMessage(result), true);
+}
+$('filenameStyle').addEventListener('change', (event) => void save({ filenameStyle: (event.target as HTMLSelectElement).value as FilenameStyle }));
+$('frontmatter').addEventListener('change', (event) => void save({ markdownFrontmatter: (event.target as HTMLInputElement).checked }));
+
+function validationMessage(result: NotionValidationResult | { ok: false; error: string }): string {
+  if (!('error' in result)) return '';
+  switch (result.error) {
+    case 'invalid-token': return t().invalidToken;
+    case 'parent-inaccessible': return t().parentAccessError;
+    case 'network-error': case 'no-response': return t().notionNetworkError;
+    default: return t().notionServiceError;
   }
 }
 
-document.querySelectorAll<HTMLInputElement>('input[name="exportFormat"]').forEach((input) => {
-  input.addEventListener('change', () => {
-    $('formatsCard').removeAttribute('aria-invalid');
-    setFeedback();
-    renderNotionVisibility();
-  });
+$<HTMLFormElement>('notionForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const token = $<HTMLInputElement>('token');
+  const parent = $<HTMLInputElement>('parent');
+  const button = $<HTMLButtonElement>('connect');
+  const fail = (field: HTMLInputElement, message: string) => {
+    field.setAttribute('aria-invalid', 'true');
+    setFeedback('notionFeedback', message, 'error');
+    field.focus();
+  };
+  token.removeAttribute('aria-invalid');
+  parent.removeAttribute('aria-invalid');
+  setFeedback('notionFeedback');
+
+  const tokenValue = token.value.trim();
+  const parentId = parseNotionId(parent.value);
+  if (!tokenValue) { fail(token, t().tokenRequired); return; }
+  if (!parent.value.trim()) { fail(parent, t().parentRequired); return; }
+  if (!parentId) { fail(parent, t().parentError); return; }
+
+  button.disabled = true;
+  button.textContent = t().connecting;
+  try {
+    const result = await sendToBackground({ type: 'xstash:notion-validate', token: tokenValue, parentPageId: parentId });
+    if ('error' in result) { fail(result.error === 'invalid-token' ? token : parent, validationMessage(result)); return; }
+    const formats = [...new Set<ExportFormat>([...resolveExportFormats(settings), 'notion'])];
+    const saved = await save({
+      notionToken: tokenValue,
+      notionParentPageId: parentId,
+      exportFormats: formats,
+      // A different parent page gets its own archive.
+      ...(parentId !== settings.notionParentPageId ? { notionDbId: undefined } : {}),
+    });
+    if (!saved) { setFeedback('notionFeedback', t().saveError, 'error'); return; }
+    editingNotion = false;
+    renderSettings();
+    setFeedback('notionFeedback', t().connectedNow);
+  } finally {
+    button.disabled = false;
+    button.textContent = t().connect;
+  }
 });
 
 for (const id of ['token', 'parent']) {
-  $<HTMLInputElement>(id).addEventListener('input', () => {
-    notionConnectionState = 'disconnected';
-    $<HTMLInputElement>(id).removeAttribute('aria-invalid');
-    setFeedback();
-    renderStatus();
-  });
+  $(id).addEventListener('input', () => { $(id).removeAttribute('aria-invalid'); setFeedback('notionFeedback'); });
 }
 
-document.querySelectorAll<HTMLButtonElement>('[data-language]').forEach((button) => {
-  button.addEventListener('click', async () => {
-    const next = button.dataset.language as Language;
-    applyLanguage(next);
-    await setSettings({ uiLanguage: next });
-    currentSettings.uiLanguage = next;
+$('check').addEventListener('click', async () => {
+  setFeedback('notionFeedback', t().connecting);
+  const result = await sendToBackground({
+    type: 'xstash:notion-validate', token: settings.notionToken!, parentPageId: settings.notionParentPageId!,
   });
+  const failed = 'error' in result;
+  setFeedback('notionFeedback', failed ? validationMessage(result) : t().checkOk, failed ? 'error' : 'ok');
+});
+$('change').addEventListener('click', () => {
+  editingNotion = true;
+  $<HTMLInputElement>('notionToggle').checked = true;
+  setFeedback('notionFeedback');
+  renderNotion();
+  $('token').focus();
 });
 
-$<HTMLFormElement>('settingsForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const tokenInput = $<HTMLInputElement>('token');
-  const parentInput = $<HTMLInputElement>('parent');
-  const consentInput = $<HTMLInputElement>('consent');
-  const save = $<HTMLButtonElement>('save');
-  const formats = selectedExportFormats();
-  const notionEnabled = formats.includes('notion');
-  const token = tokenInput.value.trim() || currentSettings.notionToken || '';
-  const parentRaw = notionEnabled ? parentInput.value.trim() : '';
-  const parentId = parentRaw ? parseNotionId(parentRaw) : '';
-
-  $('formatsCard').removeAttribute('aria-invalid');
-  parentInput.removeAttribute('aria-invalid');
-  consentInput.removeAttribute('aria-invalid');
-  setFeedback();
-  if (!formats.length) {
-    $('formatsCard').setAttribute('aria-invalid', 'true');
-    setFeedback(t('formatsError'), true);
-    document.querySelector<HTMLInputElement>('input[name="exportFormat"]')?.focus();
+// Disconnecting deletes the token, which has to be fetched from Notion again: ask for a second click.
+let confirming: ReturnType<typeof setTimeout> | undefined;
+function resetDisconnect(): void {
+  clearTimeout(confirming);
+  confirming = undefined;
+  $('disconnect').textContent = t().disconnect;
+}
+$('disconnect').addEventListener('blur', resetDisconnect);
+$('disconnect').addEventListener('click', async () => {
+  if (!confirming) {
+    $('disconnect').textContent = t().disconnectConfirm;
+    confirming = setTimeout(resetDisconnect, 5000);
     return;
   }
-  if (notionEnabled && !token) {
-    tokenInput.setAttribute('aria-invalid', 'true');
-    setFeedback(t('tokenRequired'), true);
-    tokenInput.focus();
-    return;
-  }
-  if (notionEnabled && !parentRaw) {
-    parentInput.setAttribute('aria-invalid', 'true');
-    setFeedback(t('parentRequired'), true);
-    parentInput.focus();
-    return;
-  }
-  if (notionEnabled && parentRaw && !parentId) {
-    parentInput.setAttribute('aria-invalid', 'true');
-    setFeedback(t('parentError'), true);
-    parentInput.focus();
-    return;
-  }
-  if (!consentInput.checked) {
-    consentInput.setAttribute('aria-invalid', 'true');
-    setFeedback(t('consentError'), true);
-    consentInput.focus();
-    return;
-  }
-
-  save.disabled = true;
-  $('saveLabel').textContent = t('saving');
-  try {
-    if (notionEnabled) {
-      notionConnectionState = 'checking';
-      renderStatus();
-      $('saveLabel').textContent = t('validating');
-      const validation = await sendNotionValidation(token, parentId!);
-      if (!('ok' in validation)) {
-        notionConnectionState = 'error';
-        renderStatus();
-        const field = validation.error === 'invalid-token' ? tokenInput : parentInput;
-        field.setAttribute('aria-invalid', 'true');
-        setFeedback(notionValidationMessage(validation), true);
-        field.focus();
-        return;
-      }
-      notionConnectionState = 'connected';
-    }
-    const patch: Partial<Settings> = {
-      exportFormats: formats,
-      privacyConsentVersion: PRIVACY_CONSENT_VERSION,
-      uiLanguage: language,
-    };
-    if (notionEnabled) {
-      patch.notionParentPageId = parentId || undefined;
-      patch.notionToken = token;
-      if (parentId !== currentSettings.notionParentPageId) patch.notionDbId = undefined;
-    }
-    await setSettings(patch);
-    await render(false);
-    setFeedback(t('saved'));
-  } catch (error) {
-    console.error('[XStash] settings save failed', error);
-    setFeedback(t('saveError'), true);
-  } finally {
-    save.disabled = false;
-    $('saveLabel').textContent = t('save');
-  }
+  resetDisconnect();
+  await disconnectNotion();
+  settings = await getSettings();
+  renderSettings();
+  setFeedback('notionFeedback', t().disconnected);
+});
+$('revoke').addEventListener('click', async () => {
+  if (await save({ privacyConsentVersion: undefined })) show('welcome');
 });
 
-void render();
+// Header and first run ----------------------------------------------------------------------
+
+for (const button of all<HTMLButtonElement>('[data-language]')) {
+  button.addEventListener('click', () => {
+    applyLanguage(button.dataset.language as Language);
+    settings.uiLanguage = language;
+    void setSettings({ uiLanguage: language });
+    if (view === 'export') void renderExport();
+  });
+}
+$('openSettings').addEventListener('click', () => { renderSettings(); setFeedback('notionFeedback'); show('settings'); });
+$('closeSettings').addEventListener('click', () => show('export'));
+
+$('enable').addEventListener('click', async () => {
+  const chosen = all<HTMLInputElement>('input[name="welcomeFormat"]:checked').map((input) => input.value as ExportFormat);
+  // Someone who withdrew consent and came back keeps a Notion format they had enabled.
+  const kept = resolveExportFormats(settings).filter((format) => format === 'notion' && isConnected());
+  if (!await save({ privacyConsentVersion: PRIVACY_CONSENT_VERSION, exportFormats: [...chosen, ...kept] })) {
+    setFeedback('welcomeError', t().saveError, 'error');
+    return;
+  }
+  renderSettings();
+  show('export');
+});
+
+async function init(): Promise<void> {
+  settings = await getSettings();
+  renderSettings();
+  applyLanguage(resolveLanguage(settings.uiLanguage));
+  const requested = new URLSearchParams(location.search).get('view');
+  document.body.classList.toggle('tab', requested !== null); // opened as a full page, not from the toolbar
+  if (!hasConsent()) show('welcome');
+  else show(requested === 'settings' ? 'settings' : 'export');
+}
+
+void init();

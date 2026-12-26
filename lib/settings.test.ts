@@ -20,7 +20,7 @@ vi.mock('wxt/browser', () => ({
 
 import { browser } from 'wxt/browser';
 import {
-  getSettings, getExportFormats, setSettings, parseNotionId, hasPrivacyConsent,
+  getSettings, getPagePreferences, setSettings, disconnectNotion, parseNotionId, hasPrivacyConsent, needsNewConsent,
   resolveExportFormats, restrictLocalSettingsAccess, PRIVACY_CONSENT_VERSION,
 } from './settings';
 
@@ -88,6 +88,13 @@ describe('settings round-trip', () => {
     await setSettings({ privacyConsentVersion: PRIVACY_CONSENT_VERSION });
     expect(await hasPrivacyConsent()).toBe(true);
   });
+  it('asks again after an update only when an older disclosure was accepted', async () => {
+    expect(await needsNewConsent()).toBe(false); // never agreed, or withdrew
+    synced.privacyConsentVersion = PRIVACY_CONSENT_VERSION;
+    expect(await needsNewConsent()).toBe(false);
+    synced.privacyConsentVersion = PRIVACY_CONSENT_VERSION - 1;
+    expect(await needsNewConsent()).toBe(true);
+  });
   it('keeps the Notion token after the browser session is cleared', async () => {
     await setSettings({ notionToken: 'persistent-token' });
     for (const key of Object.keys(session)) delete session[key];
@@ -109,6 +116,15 @@ describe('settings round-trip', () => {
   });
 });
 
+describe('disconnectNotion', () => {
+  it('deletes the token, the page ids and the Notion format, and leaves other choices alone', async () => {
+    await setSettings({ notionToken: 't', notionParentPageId: 'p', notionDbId: 'd', exportFormats: ['markdown', 'notion'], uiLanguage: 'en' });
+    await disconnectNotion();
+    expect(local.notionToken).toBeUndefined();
+    expect(synced).toEqual({ exportFormats: ['markdown'], uiLanguage: 'en' });
+  });
+});
+
 describe('resolveExportFormats', () => {
   it('starts with no formats selected', () => {
     expect(resolveExportFormats({})).toEqual([]);
@@ -123,6 +139,6 @@ describe('resolveExportFormats', () => {
   it('reads menu preferences without touching persistent token storage', async () => {
     synced.exportFormats = ['markdown', 'pdf'];
     vi.mocked(browser.storage.local.get).mockRejectedValueOnce(new Error('menu must not read the token store'));
-    await expect(getExportFormats()).resolves.toEqual(['markdown', 'pdf']);
+    await expect(getPagePreferences()).resolves.toMatchObject({ formats: ['markdown', 'pdf'], frontmatter: false, filenameStyle: 'title' });
   });
 });

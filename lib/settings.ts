@@ -1,4 +1,6 @@
 import { browser } from 'wxt/browser';
+import { FILENAME_STYLES, type FilenameStyle } from './naming';
+import { resolveLanguage, type Language } from './i18n';
 
 export type ExportFormat = 'markdown' | 'pdf' | 'notion';
 
@@ -7,13 +9,15 @@ export interface Settings {
   notionParentPageId?: string;
   notionDbId?: string;
   exportFormats?: ExportFormat[];
-  uiLanguage?: 'zh' | 'en';
+  uiLanguage?: Language;
+  markdownFrontmatter?: boolean;
+  filenameStyle?: FilenameStyle;
   privacyConsentVersion?: number;
 }
 
 export const PRIVACY_CONSENT_VERSION = 1;
 const ALL_EXPORT_FORMATS: ExportFormat[] = ['markdown', 'pdf', 'notion'];
-const SYNC_KEYS: (keyof Settings)[] = ['notionParentPageId', 'notionDbId', 'exportFormats', 'uiLanguage', 'privacyConsentVersion'];
+const SYNC_KEYS: (keyof Settings)[] = ['notionParentPageId', 'notionDbId', 'exportFormats', 'uiLanguage', 'markdownFrontmatter', 'filenameStyle', 'privacyConsentVersion'];
 const LOCAL_KEYS: (keyof Settings)[] = ['notionToken'];
 const SESSION_KEYS: (keyof Settings)[] = ['notionToken'];
 
@@ -28,10 +32,22 @@ export function resolveExportFormats(settings: Settings): ExportFormat[] {
   return [...new Set(selected)];
 }
 
-/** Read only non-sensitive menu preferences; safe to call from an X content script. */
-export async function getExportFormats(): Promise<ExportFormat[]> {
-  const synced = await browser.storage.sync.get(['exportFormats']);
-  return resolveExportFormats(synced as Settings);
+export interface PagePreferences {
+  formats: ExportFormat[];
+  lang: Language;
+  frontmatter: boolean;
+  filenameStyle: FilenameStyle;
+}
+
+/** Read only non-sensitive preferences; safe to call from an X content script. */
+export async function getPagePreferences(): Promise<PagePreferences> {
+  const synced = await browser.storage.sync.get(['exportFormats', 'uiLanguage', 'markdownFrontmatter', 'filenameStyle']) as Settings;
+  return {
+    formats: resolveExportFormats(synced),
+    lang: resolveLanguage(synced.uiLanguage),
+    frontmatter: synced.markdownFrontmatter === true,
+    filenameStyle: FILENAME_STYLES.find((style) => style === synced.filenameStyle) ?? 'title',
+  };
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -78,6 +94,34 @@ export async function setSettings(patch: Partial<Settings>): Promise<void> {
 export async function hasPrivacyConsent(): Promise<boolean> {
   const { privacyConsentVersion } = await browser.storage.sync.get(['privacyConsentVersion']);
   return privacyConsentVersion === PRIVACY_CONSENT_VERSION;
+}
+
+/**
+ * After an update: did someone agree to an older disclosure than the current one? People who
+ * never agreed, or withdrew, already made their choice and are not asked again.
+ */
+export async function needsNewConsent(): Promise<boolean> {
+  const { privacyConsentVersion } = await browser.storage.sync.get(['privacyConsentVersion']);
+  return typeof privacyConsentVersion === 'number' && privacyConsentVersion < PRIVACY_CONSENT_VERSION;
+}
+
+/** Call `listener` whenever consent is given or withdrawn, on this or another synced device. */
+export function onPrivacyConsentChange(listener: (consented: boolean) => void): void {
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'sync' || !changes.privacyConsentVersion) return;
+    listener(changes.privacyConsentVersion.newValue === PRIVACY_CONSENT_VERSION);
+  });
+}
+
+/** Remove every trace of the Notion connection from this browser and from Chrome Sync. */
+export async function disconnectNotion(): Promise<void> {
+  const { exportFormats } = await getSettings();
+  await setSettings({
+    notionToken: undefined,
+    notionParentPageId: undefined,
+    notionDbId: undefined,
+    exportFormats: resolveExportFormats({ exportFormats }).filter((format) => format !== 'notion'),
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ Thanks for helping improve XStash.
 
 ## Development setup
 
-Use Node.js 18 or newer (Node.js 20/22 LTS is recommended).
+Use Node.js 22.13 or newer (an LTS release is recommended). CI runs the same `npm run check:store` on every pull request.
 
 ```bash
 npm install
@@ -27,4 +27,4 @@ X's DOM and private GraphQL response shapes can change without notice. Keep sele
 
 ## Scope
 
-XStash supports individual X post and Article detail pages. Timeline-wide scraping, bulk capture, full quoted-post capture, and OAuth are outside the current scope. Please open an issue before starting a large feature or architectural change.
+XStash supports individual X post and Article detail pages. Timeline-wide scraping, bulk capture, and OAuth are outside the current scope. Please open an issue before starting a large feature or architectural change.

@@ -1,21 +1,45 @@
 import type { Document } from './model';
+import { plainText } from './model';
+import { localDate } from './dates';
+
+export type FilenameStyle = 'title' | 'date-title' | 'author-title' | 'date-author-title';
+export const FILENAME_STYLES: FilenameStyle[] = ['title', 'date-title', 'author-title', 'date-author-title'];
+
+const MAX_BYTES = 200; // leaves room for an extension and Chrome's " (1)" suffix under the 255-byte limit
+const byteLength = (s: string) => new TextEncoder().encode(s).length;
+
+/** Cut by whole characters so emoji and CJK are never split. */
+function truncate(text: string, maxChars: number, maxBytes = Infinity): string {
+  let out = '';
+  let chars = 0;
+  let bytes = 0;
+  for (const char of text) {
+    chars += 1;
+    bytes += byteLength(char);
+    if (chars > maxChars || bytes > maxBytes) break;
+    out += char;
+  }
+  return out;
+}
 
 /** Make a string safe to use as a single file/folder name (no path separators). */
 export function sanitizeFilename(name: string, max = 80): string {
-  let s = (name ?? '')
-    .replace(/[\x00-\x1f]/g, ' ')      // control chars incl. newlines/tabs
-    .replace(/[\/\\:*?"<>|]/g, ' ')    // path-illegal (ASCII); keeps fullwidth ：，
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, '');  // no leading/trailing dots or spaces
-  if (s.length > max) s = s.slice(0, max).trim();
-  return s;
+  const cleaned = (name ?? '')
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')  // control chars incl. newlines/tabs
+    // Chrome rejects the whole download when a name contains invisible format characters
+    // (the joiners inside 👩‍💻 or 🏳️‍🌈, zero-width spaces, direction marks) or lone surrogates.
+    .replace(/[\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}]/gu, '')
+    .replace(/[\/\\:*?"<>|]/g, ' ')         // path-illegal (ASCII); keeps fullwidth ：，
+    .replace(/\s+/g, ' ');
+  const edge = /^[.~\s]+|[.\s]+$/g;          // no leading ~ or dots, no trailing dots or spaces
+  const s = truncate(cleaned.replace(edge, ''), max, MAX_BYTES).replace(edge, '');
+  return /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s) ? `_${s}` : s;
 }
 
 function firstTextBlock(doc: Document): string {
   for (const b of doc.blocks) {
     if (b.type === 'paragraph' || b.type === 'heading' || b.type === 'quote' || b.type === 'list_item') {
-      const t = b.runs.map((r) => r.content).join('').trim();
+      const t = plainText(b.runs).trim();
       if (t) return t;
     }
   }
@@ -29,20 +53,26 @@ export function firstSentence(text: string, max = 60): string {
   // CJK 。！？ always terminate; ASCII .!? only when followed by whitespace/end
   // (so "3.5nm" and URLs don't split); a newline ends the first line too.
   const m = t.match(/^[\s\S]*?(?:[。！？]|[.!?](?=\s|$)|\n)/);
-  let s = (m ? m[0] : t).replace(/[。！？.!?\s]+$/, '').trim();
-  if (s.length > max) s = s.slice(0, max).trim();
-  return s;
+  const s = (m ? m[0] : t).replace(/[。！？.!?\s]+$/, '').trim();
+  return truncate(s, max).trim();
 }
 
-/** The raw display title: article title, else tweet first sentence (NOT filename-sanitized). */
+/** The raw display title: article title, else the post's first sentence (NOT filename-sanitized). */
 export function docTitle(doc: Document): string {
   return (doc.kind === 'article' ? (doc.title ?? '') : firstSentence(firstTextBlock(doc))).trim();
 }
 
-/**
- * Base name for the downloaded zip / its inner folder / the .md file.
- * Article → its title; tweet → its first sentence. Falls back to `<kind>-<id>`.
- */
-export function docBaseName(doc: Document): string {
-  return sanitizeFilename(docTitle(doc)) || `${doc.kind}-${doc.meta.id}`;
+/** A title that is never empty, for window titles and database rows. */
+export function docLabel(doc: Document): string {
+  return docTitle(doc) || `${doc.kind}-${doc.meta.id}`;
+}
+
+/** Base name for the downloaded file, its inner folder and the .md inside it. */
+export function docBaseName(doc: Document, style: FilenameStyle = 'title'): string {
+  const title = sanitizeFilename(docTitle(doc)) || `${doc.kind}-${doc.meta.id}`;
+  if (style === 'title') return title;
+  const date = localDate(doc.meta.createdAt);
+  const author = doc.meta.author.handle ? `@${doc.meta.author.handle}` : '';
+  const parts = [style.startsWith('date') && date, style.includes('author') && author, title].filter(Boolean);
+  return sanitizeFilename(parts.join(' - '), 120);
 }

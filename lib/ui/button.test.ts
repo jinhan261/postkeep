@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickActionBar } from './ui';
+import { pickActionBar } from './button';
 
 function actionBar({ top = 0, insideReadView = false, shareTestId = true } = {}): HTMLElement {
   const unlabelledShare = { getAttribute: () => null };

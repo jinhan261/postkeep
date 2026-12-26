@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 
-const root = new URL('../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../', import.meta.url));
 const wxt = join(root, 'node_modules/wxt/bin/wxt.mjs');
 const build = spawnSync(process.execPath, [wxt, 'build'], {
   cwd: root,

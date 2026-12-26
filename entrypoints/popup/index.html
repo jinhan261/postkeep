@@ -1,127 +1,124 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/icon/32.png" />
     <link rel="stylesheet" href="./style.css" />
     <title>XStash</title>
   </head>
   <body>
-    <main class="shell">
-      <header class="brand">
-        <div class="brand-mark"><img src="/icon/32.png" alt="" /></div>
-        <div class="brand-copy">
-          <h1>XStash</h1>
-          <p data-i18n="subtitle">X 内容导出与归档</p>
+    <header class="brand">
+      <img src="/icon/96.png" alt="" width="28" height="28" />
+      <h1>XStash</h1>
+      <div class="language" role="group" aria-label="Language / 语言">
+        <button type="button" data-language="zh" aria-label="中文">中</button>
+        <button type="button" data-language="en" aria-label="English">EN</button>
+      </div>
+      <button type="button" class="icon-button" id="openSettings" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </header>
+
+    <!-- First run: choose formats, read the disclosure, agree. -->
+    <main id="welcome" hidden>
+      <h2 data-i18n="welcomeTitle"></h2>
+      <p class="lead" data-i18n="welcomeLead"></p>
+      <fieldset class="choices">
+        <legend data-i18n="formatsTitle"></legend>
+        <label class="row"><input type="checkbox" name="welcomeFormat" value="markdown" checked /><span><b>Markdown</b><small data-i18n="markdownShort"></small></span></label>
+        <label class="row"><input type="checkbox" name="welcomeFormat" value="pdf" checked /><span><b>PDF</b><small data-i18n="pdfShort"></small></span></label>
+      </fieldset>
+      <p class="hint" data-i18n="notionLater"></p>
+      <section class="privacy">
+        <h3 data-i18n="privacyTitle"></h3>
+        <p data-i18n="privacyCopy"></p>
+        <p class="consent" data-i18n="consent"></p>
+      </section>
+      <p class="feedback error" id="welcomeError" role="alert" hidden></p>
+      <button type="button" class="primary" id="enable" data-i18n="enable"></button>
+    </main>
+
+    <!-- Everyday use: export the post in the current tab. -->
+    <main id="export" hidden>
+      <section class="post" id="post" hidden>
+        <p class="post-title" id="postTitle"></p>
+        <p class="post-meta" id="postMeta"></p>
+        <label class="row thread" id="threadRow" hidden><input type="checkbox" id="thread" checked /><span><b id="threadLabel"></b><small data-i18n="threadHint"></small></span></label>
+        <div class="actions">
+          <button type="button" class="primary" id="copy" data-i18n="copy"></button>
+          <button type="button" data-export="markdown" data-i18n="downloadMarkdown"></button>
+          <button type="button" data-export="pdf" data-i18n="savePdf"></button>
+          <button type="button" data-export="notion" data-i18n="saveNotion"></button>
         </div>
-        <div class="language-switch" role="group" aria-label="Language / 语言">
-          <button type="button" data-language="zh" aria-pressed="true">中</button>
-          <button type="button" data-language="en" aria-pressed="false">EN</button>
-        </div>
-      </header>
+      </section>
+      <section class="empty" id="empty" hidden>
+        <h2 id="emptyTitle"></h2>
+        <p id="emptyText"></p>
+        <div class="actions" id="emptyActions"></div>
+      </section>
+      <p class="feedback" id="exportFeedback" role="status" aria-live="polite" hidden></p>
+    </main>
 
-      <form id="settingsForm" novalidate>
-        <section class="card formats-card" id="formatsCard" aria-labelledby="formats-heading">
-          <span class="eyebrow" data-i18n="formatsEyebrow">第一步</span>
-          <h2 id="formats-heading" data-i18n="formatsTitle">选择保存方式</h2>
-          <p class="formats-help" data-i18n="formatsHelp">可多选；X 页面菜单只显示你选中的方式。</p>
+    <main id="settings" hidden>
+      <div class="view-title">
+        <button type="button" class="icon-button" id="closeSettings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <h2 data-i18n="settings"></h2>
+        <span class="saved" id="saved" role="status" aria-live="polite"></span>
+      </div>
 
-          <div class="format-grid" role="group" aria-labelledby="formats-heading">
-            <label class="format-option">
-              <input type="checkbox" name="exportFormat" value="markdown" />
-              <span class="format-check" aria-hidden="true">✓</span>
-              <span class="format-symbol" aria-hidden="true">MD</span>
-              <strong>Markdown</strong>
-              <small data-i18n="markdownDesc">本地文件 · 图片打包</small>
-            </label>
-            <label class="format-option">
-              <input type="checkbox" name="exportFormat" value="pdf" />
-              <span class="format-check" aria-hidden="true">✓</span>
-              <span class="format-symbol" aria-hidden="true">PDF</span>
-              <strong>PDF</strong>
-              <small data-i18n="pdfDesc">A4 文档 · 图片内嵌</small>
-            </label>
-            <label class="format-option">
-              <input type="checkbox" name="exportFormat" value="notion" />
-              <span class="format-check" aria-hidden="true">✓</span>
-              <span class="format-symbol notion-symbol" aria-hidden="true">N</span>
-              <strong>Notion</strong>
-              <small data-i18n="notionDesc">保存到你的工作区</small>
-            </label>
-          </div>
-        </section>
+      <fieldset>
+        <legend data-i18n="formatsTitle"></legend>
+        <label class="row"><input type="checkbox" name="format" value="markdown" /><span><b>Markdown</b><small data-i18n="markdownDesc"></small></span></label>
+        <label class="row"><input type="checkbox" name="format" value="pdf" /><span><b>PDF</b><small data-i18n="pdfDesc"></small></span></label>
+        <label class="row"><input type="checkbox" name="format" value="notion" id="notionToggle" /><span><b>Notion</b><small id="notionState"></small></span></label>
 
-        <section class="card setup-card" id="notionSettings" aria-labelledby="notion-heading" hidden>
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow" data-i18n="notionEyebrow">NOTION · 可选配置</span>
-              <h2 id="notion-heading" data-i18n="notionTitle">连接你的工作区</h2>
-            </div>
-            <span class="connection-badge" id="connectionBadge"><i></i><span id="connectionText">未连接</span></span>
-          </div>
-
-          <div class="field">
-            <div class="label-row">
-              <label for="token">Integration Token</label>
-              <span data-i18n="tokenHint">仅保存在此 Chrome；不跨设备同步</span>
-            </div>
-            <input id="token" type="password" placeholder="secret_..." autocomplete="off" spellcheck="false" />
-          </div>
-
-          <div class="field">
-            <div class="label-row">
-              <label for="parent" data-i18n="parentLabel">父页面</label>
-              <span data-i18n="parentHint">URL 或 32 位 ID</span>
-            </div>
-            <input id="parent" type="text" data-i18n-placeholder="parentPlaceholder" placeholder="粘贴 Notion 页面链接" autocomplete="off" spellcheck="false" />
-          </div>
-
-          <div class="status-grid" aria-label="Notion status">
-            <div class="status-item" id="tokenStatusItem"><i></i><span>Token</span><strong id="tokenStatus">未设置</strong></div>
-            <div class="status-item" id="parentStatusItem"><i></i><span data-i18n="parentShort">父页面</span><strong id="parentStatus">未设置</strong></div>
-            <div class="status-item" id="databaseStatusItem"><i></i><span data-i18n="databaseShort">数据库</span><strong id="databaseStatus">待创建</strong></div>
-          </div>
-
-          <details class="guide" id="notionGuide" hidden>
-            <summary data-i18n="notionGuideTitle">如何配置 Notion</summary>
+        <form id="notionForm" class="nested" novalidate hidden>
+          <label for="token" data-i18n="token"></label>
+          <input id="token" type="password" placeholder="ntn_..." autocomplete="off" spellcheck="false" aria-describedby="tokenHint" />
+          <small id="tokenHint" data-i18n="tokenHint"></small>
+          <label for="parent" data-i18n="parent"></label>
+          <input id="parent" type="text" placeholder="https://www.notion.so/..." autocomplete="off" spellcheck="false" />
+          <details>
+            <summary data-i18n="guideTitle"></summary>
             <ol>
-              <li data-i18n-html="notionStep1">在 <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">Notion Integrations</a> 创建内部集成并复制 Token。</li>
-              <li data-i18n="notionStep2">打开目标父页面，在「连接」中添加该集成。</li>
-              <li data-i18n="notionStep3">首次导出会自动创建「XStash Archive」数据库。</li>
+              <li><span data-i18n="guide1"></span> <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">notion.so/my-integrations</a></li>
+              <li data-i18n="guide2"></li>
+              <li data-i18n="guide3"></li>
             </ol>
           </details>
-        </section>
+          <button type="submit" class="primary" id="connect" data-i18n="connect"></button>
+        </form>
+        <div id="notionConnected" class="nested buttons" hidden>
+          <button type="button" id="check" data-i18n="check"></button>
+          <button type="button" id="change" data-i18n="change"></button>
+          <button type="button" class="danger" id="disconnect" data-i18n="disconnect"></button>
+        </div>
+        <p class="feedback nested" id="notionFeedback" role="status" aria-live="polite" hidden></p>
+      </fieldset>
 
-        <section class="card next-step-card" aria-labelledby="next-step-heading">
-          <span class="next-step-number" data-i18n="nextStepEyebrow">第二步</span>
-          <div>
-            <h2 id="next-step-heading" data-i18n="nextStepTitle">保存后回到 X</h2>
-            <p data-i18n="nextStepText">刷新内容详情页，点击分享旁的 XStash 标记。</p>
-          </div>
-        </section>
+      <fieldset>
+        <legend data-i18n="filesTitle"></legend>
+        <label class="field" for="filenameStyle"><span data-i18n="filename"></span>
+          <select id="filenameStyle">
+            <option value="title" data-i18n="nameTitle"></option>
+            <option value="date-title" data-i18n="nameDateTitle"></option>
+            <option value="author-title" data-i18n="nameAuthorTitle"></option>
+            <option value="date-author-title" data-i18n="nameDateAuthorTitle"></option>
+          </select>
+        </label>
+        <label class="row"><input type="checkbox" id="frontmatter" /><span><b data-i18n="frontmatter"></b><small data-i18n="frontmatterDesc"></small></span></label>
+      </fieldset>
 
-        <section class="card privacy-card" aria-labelledby="privacy-heading">
-          <div class="privacy-heading">
-            <span class="shield" aria-hidden="true">✓</span>
-            <div>
-              <span class="eyebrow" data-i18n="privacyEyebrow">隐私承诺</span>
-              <h2 id="privacy-heading" data-i18n="privacyTitle">您的内容不经过我们的服务器</h2>
-            </div>
-          </div>
-          <p class="privacy-copy" data-i18n="privacyCopy">Markdown 与 PDF 完全在浏览器本地生成。只有当您主动选择 Notion 时，所选内容和图片才会直接发送到您的 Notion 工作区。Token 仅保存在此 Chrome 配置中，不会同步或上传给我们。我们没有服务器，不收集、上传、出售或分析您的数据。</p>
-          <label class="consent-row" for="consent">
-            <input id="consent" type="checkbox" />
-            <span><b data-i18n="consentTitle">我已阅读并同意</b><small data-i18n="consentHelp">同意后 XStash 才会读取您当前查看的 X 页面内容。</small></span>
-          </label>
-        </section>
-
-        <button class="primary-button" id="save" type="submit">
-          <span id="saveLabel" data-i18n="save">保存并启用</span><span aria-hidden="true">→</span>
-        </button>
-        <div class="feedback" id="feedback" role="status" aria-live="polite" hidden></div>
-      </form>
-
-      <p class="disclaimer" data-i18n="disclaimer">XStash 是独立工具，与 X Corp. 或 Notion 无隶属关系。</p>
+      <fieldset>
+        <legend data-i18n="privacyLegend"></legend>
+        <p class="privacy-text" data-i18n="privacyCopy"></p>
+        <button type="button" class="danger" id="revoke" data-i18n="revoke"></button>
+        <small class="hint" data-i18n="revokeHint"></small>
+      </fieldset>
+      <p class="hint" data-i18n="disclaimer"></p>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

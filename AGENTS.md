@@ -6,7 +6,9 @@ XStash is a local Chrome MV3 extension built with WXT and TypeScript. On an X
 tweet or Article detail page, it injects an export menu for Markdown/ZIP, PDF,
 and Notion. There is no backend.
 
-Timeline-wide capture, full quoted-tweet capture, and OAuth are not implemented.
+Export targets are clipboard Markdown, Markdown/ZIP, PDF, and Notion. An author's
+own thread can be exported from posts X has already loaded. Timeline-wide capture
+and OAuth are not implemented.
 Chrome Web Store packaging and listing assets exist, but actual account
 submission remains external. Do not expand the feature scope unless requested.
 
@@ -23,28 +25,42 @@ submission remains external. Do not expand the feature scope unless requested.
 - `entrypoints/content.ts` runs at `document_start`; keep the message listener
   registered before injecting the network tap. It must remain gated by the
   current privacy-consent version.
-- `lib/collector.ts` caches captured results. `lib/parser/*` converts captured
+- `lib/collector.ts` caches captured results (bounded; a stub never replaces a full
+  capture) and derives the author's thread. `lib/parser/*` converts captured
   JSON or rendered DOM into the semantic `Document` model in `lib/model.ts`.
 - Markdown, PDF, and Notion are independent render targets of `Document`; do not
   turn Markdown back into the source model.
-- PDF uses a styled A4 HTML print view. Content images must be fetched through
-  the background service worker and embedded before `window.print()` runs; never
-  silently produce a PDF with missing images.
-- Cross-origin image/Notion work and reliable downloads belong in the background
-  service worker. Keep page-world code free of extension APIs.
+- An Article is recognised only on the post itself (`articleOf`). A post that quotes
+  an Article is an ordinary post; never search nested results for one.
+- Never drop content silently. Unknown Article embeds become an `unsupported`
+  block, cut-off text sets `truncated`, and both are shown to the user.
+- PDF is an extension page (`entrypoints/pdf`) that reads its job from session
+  storage. Images must load before `window.print()` runs. If any are missing, the
+  user chooses to retry or continue; never decide for them.
+- A thread shares its URL with its first post. Notion must not treat a saved single
+  post, or a shorter thread, as the whole one (`holdsAll` in `lib/notion/client.ts`).
+- Files are bundled in the offscreen page (`entrypoints/offscreen`) and passed on
+  as blob: URLs. Do not send file bytes through messages (64 MiB limit).
+- Notion work and downloads belong in the background service worker. Answer
+  messages with `sendResponse` and `return true`; returning a promise from the
+  listener works only from Chrome 148. Keep page-world code free of extension APIs.
+- Fixed text in the UI and in exported files lives in `lib/i18n.ts` and
+  `entrypoints/popup/copy.ts`. Add both languages.
 - Preserve source image formats when requesting `pbs.twimg.com` originals.
 - Keep the Notion token in `browser.storage.local` so it survives Chrome restarts.
   Never place it in sync storage or send it anywhere except Notion's API for an
-  explicit validation/export request. This local-plaintext tradeoff was approved
+  explicit connect/check/export request; opening the popup must not send it. This local-plaintext tradeoff was approved
   by the user on 2026-07-14. Store builds must omit the local development manifest key.
 - The DOM fallback is intentionally secondary and coupled to X markup. Prefer
   captured GraphQL data, and keep DOM selector changes localized.
 - The supported UI scope is tweet/Article detail pages. Do not expand it to the
-  home timeline without an explicit request.
+  home timeline without an explicit request: X shortens long posts there.
+- New host permissions make Chrome disable the extension for existing users until
+  they approve it again. Avoid them.
 
 ## Commands and completion checks
 
-Use Node.js 20.12+ (Node 20/22 LTS preferred).
+Use Node.js 22.13+ (an LTS release is preferred).
 
 ```bash
 npm install

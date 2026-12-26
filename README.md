@@ -1,7 +1,7 @@
 <a id="top"></a>
 
 <p align="center">
-  <img src="public/icon/128.png" width="96" height="96" alt="XStash logo">
+  <img src="public/icon/128.png" width="128" height="128" alt="XStash logo">
 </p>
 
 <h1 align="center">XStash</h1>
@@ -32,14 +32,15 @@ XStash 是一款免费、开源的 Chrome MV3 扩展。打开单条 X 帖子或�
 
 ## 核心特点
 
-- **Markdown / ZIP**：保留正文、富文本格式、作者信息、数据统计、链接和代码块；有图片时会将原图与 Markdown 一起打包。
-- **图片完整的 PDF**：生成适合阅读和打印的 A4 文档；如果图片加载不完整，会明确报错而不是静默生成残缺文件。
-- **Notion**：在您指定的父页面下创建并复用 `XStash Archive` 数据库。
-- **帖子与长文**：支持普通帖子、长帖和 X Articles，包括标题、列表、引用、链接、封面图、正文图片和代码块。
+- **Markdown / ZIP**：保留正文、富文本格式、作者信息、数据统计、完整链接和代码块；有图片时会将原图与 Markdown 一起打包。可选 YAML 属性信息（适合 Obsidian）和文件名格式。
+- **复制 Markdown**：一键复制到剪贴板，直接粘贴到笔记或 AI 对话。
+- **图片完整的 PDF**：生成适合阅读和打印的 A4 文档；如果有图片加载失败，会先询问您是重试还是继续，绝不静默生成残缺文件。很长的截图会分成几页，文字保持可读。
+- **Notion**：在您指定的父页面下创建并复用 `XStash Archive` 数据库。图片会上传到您的工作区，原帖删除后仍可查看；重复保存同一条内容时只更新互动数据；如果之前只存了单条或较少的串帖，会提示您保存更完整的一份。
+- **帖子、串帖与长文**：支持普通帖子、长帖、作者的连续串帖和 X Articles，包括标题、列表、表格、投票、链接卡片、被引用的帖子、封面图、正文图片和代码块。导出回复时会附上它回复的帖子。无法导出的内容会在文件中标出。
 - **本地优先**：Markdown 与 PDF 在浏览器本地生成，XStash 没有开发者运营的数据服务器。
 - **中英双语与深色模式**：界面支持简体中文、英文，并自动适配浅色或深色主题。
 
-XStash 只处理您当前打开的单条帖子或长文详情页，例如 `x.com/<user>/status/<id>`。它不会抓取首页时间线，也不执行批量采集。
+XStash 只处理您当前打开的单条帖子或长文详情页，例如 `x.com/<user>/status/<id>`。它不会抓取首页时间线，也不执行批量采集。串帖只包含页面已经加载的帖子，文件开头会写明包含几条；想要更多，请先向下滚动页面。
 
 ## 安装
 
@@ -50,14 +51,14 @@ XStash 只处理您当前打开的单条帖子或长文详情页，例如 `x.com
 3. 点击 **添加至 Chrome**，然后确认 **添加扩展程序**。
 4. 点击浏览器右上角的拼图按钮，将 **XStash** 固定到工具栏，方便以后使用。
 
-> 如果安装前已经打开了 X 页面，请在安装后刷新一次页面。
+> 如果安装前已经打开了 X 页面，请在安装后刷新一次页面，也可以在 XStash 弹窗中一键刷新。之后启用、停用都会立即生效。
 
 ### 方法二：从源码安装
 
 环境要求：
 
-- Node.js 20.12 或更高版本（推荐 Node.js 20/22 LTS）
-- Google Chrome 102 或更高版本
+- Node.js 22.13 或更高版本（推荐 LTS 版本）
+- Google Chrome 112 或更高版本
 
 ```bash
 git clone https://github.com/jinhan261/xstash.git
@@ -80,22 +81,22 @@ npm run build
 ## 首次设置与使用
 
 1. 点击工具栏中的 XStash 图标。
-2. 选择一种或多种保存方式：Markdown、PDF 或 Notion。
-3. 阅读隐私说明并点击 **保存并启用**。
-4. 如果选择了 Notion，请填写 Integration Token 和父页面 URL 或 ID。
-5. 打开或刷新一篇 X 帖子或长文详情页。
-6. 点击 X 分享按钮旁的 XStash 标记，然后选择导出格式。
+2. 选择 Markdown、PDF，阅读隐私说明，然后点击 **同意并启用**，即表示同意 XStash 读取您打开的 X 页面内容用于导出。
+3. 打开一篇 X 帖子或长文详情页。
+4. 点击 X 分享按钮旁的 XStash 标记，选择保存方式；也可以直接点工具栏图标导出当前页面。
 
-Markdown 会下载 `.md` 文件；包含图片时会下载带图片的 `.zip`。PDF 会打开 A4 预览和 Chrome 打印对话框。Notion 会将内容保存到您配置的工作区。
+Markdown 会下载 `.md` 文件；包含图片时会下载带图片的 `.zip`。PDF 会在新标签页打开 A4 预览和 Chrome 打印对话框。Notion 会将内容保存到您配置的工作区。下载图片或保存到 Notion 时可以随时取消，失败后可以直接重试。日期按您电脑的时区显示。文件名格式、YAML 属性信息、语言和撤回同意都在工具栏弹窗的 **设置** 中。
 
 ### 配置 Notion
 
 1. 前往 [Notion Integrations](https://www.notion.so/my-integrations) 创建 Internal Integration。
 2. 打开目标父页面，在 **Connections / 连接** 中添加该 Integration。
-3. 将 Token 和父页面 URL 粘贴到 XStash 设置中。
-4. 保存设置。XStash 会先验证访问权限，再显示 Notion 已连接。
+3. 在 XStash 弹窗的 **设置** 中勾选 Notion，粘贴 Token 和父页面 URL。
+4. 点击 **连接 Notion**。XStash 会先验证访问权限，再保存。
 
-第一次导出时，XStash 会创建 `XStash Archive` 数据库；之后的内容会继续保存到同一个数据库。
+随时可以在同一位置点击 **断开连接** 并再次点击确认，Token 会立即从本机删除。
+
+第一次导出时，XStash 会创建 `XStash Archive` 数据库；之后的内容会继续保存到同一个数据库。超过工作区单文件上限的图片会改用较小尺寸，视频会改用较低清晰度；仍无法上传的图片或视频会保留链接，并在完成时提示。
 
 ## 隐私模型
 
@@ -109,16 +110,17 @@ XStash 没有后端服务器，也不包含遥测、分析、广告或跟踪代�
 | Notion 导出 | 仅在您主动操作后，由扩展直接发送到 Notion |
 | Notion Token | 当前 Chrome 配置文件的扩展本地存储 |
 
-Notion Token 不会写入 Chrome Sync，也不会发送给 XStash 开发者。只有在您主动验证或导出时，它才会被发送到 Notion API。完整说明请参阅[隐私政策](docs/privacy.html)。
+Notion Token 不会写入 Chrome Sync，也不会发送给 XStash 开发者。只有在您主动连接、检查连接或导出时，它才会被发送到 Notion API。完整说明请参阅[隐私政策](docs/privacy.html)。
 
 ## 权限说明
 
 | 权限 | 用途 |
 | --- | --- |
 | `downloads` | 稳定保存用户主动导出的 Markdown 和 ZIP 文件 |
-| `storage` | 保存导出格式、语言、隐私同意状态和可选的 Notion 设置 |
+| `offscreen` | 在浏览器内的隐藏页面中把文字和图片打包成文件 |
+| `storage` | 保存导出格式、语言、隐私同意状态和可选的 Notion 设置；PDF 预览内容仅暂存于内存 |
 | `x.com`、`twitter.com` | 读取您当前要导出的帖子或长文详情页 |
-| `pbs.twimg.com` | 获取 Markdown 和 PDF 所需的原始分辨率图片 |
+| `pbs.twimg.com` | 获取导出所需的原始分辨率图片 |
 | `api.notion.com` | 在您主动操作后验证并导出到您的 Notion 工作区 |
 
 ## 开发
@@ -169,14 +171,15 @@ XStash is a free, open-source Chrome MV3 extension. Open an individual X post or
 
 ## Highlights
 
-- **Markdown / ZIP** — preserves text, rich formatting, author details, statistics, links, and code blocks. Original-resolution images are bundled with the Markdown file when present.
-- **Image-complete PDF** — creates a polished A4 document and reports an error instead of silently exporting a PDF with missing images.
-- **Notion** — creates and reuses an `XStash Archive` database under the parent page you select.
-- **Posts and Articles** — handles standard posts, long posts, and X Articles with headings, lists, quotes, links, covers, body images, and code blocks.
+- **Markdown / ZIP** — preserves text, rich formatting, author details, statistics, full links, and code blocks. Original-resolution images are bundled with the Markdown file when present. YAML properties (for Obsidian) and file-name styles are optional.
+- **Copy Markdown** — one click to the clipboard, ready for your notes or an AI chat.
+- **Image-complete PDF** — creates a polished A4 document. If an image cannot be loaded, XStash asks whether to retry or continue; it never leaves images out silently. Very long screenshots are split across pages so their text stays readable.
+- **Notion** — creates and reuses an `XStash Archive` database under the parent page you select. Images are uploaded to your workspace, so they survive the original post being deleted. Saving the same post again only refreshes its stats. If you had saved only one post, or fewer posts, of a thread, XStash offers to save the fuller one.
+- **Posts, threads, and Articles** — handles standard posts, long posts, an author's own threads, and X Articles with headings, lists, tables, polls, link cards, quoted posts, covers, body images, and code blocks. A reply is exported with the post it answers. Anything that cannot be exported is marked in the file.
 - **Local-first** — Markdown and PDF are generated in your browser. XStash operates no developer-controlled data server.
 - **Bilingual and theme-aware UI** — includes English and Simplified Chinese, with automatic light and dark styling.
 
-XStash intentionally supports the individual post and Article detail pages you open, such as `x.com/<user>/status/<id>`. It does not scrape the home timeline or perform bulk capture.
+XStash intentionally supports the individual post and Article detail pages you open, such as `x.com/<user>/status/<id>`. It does not scrape the home timeline or perform bulk capture. A thread includes only the posts already loaded on the page, and the file says how many; scroll down the page first to include more.
 
 ## Installation
 
@@ -187,14 +190,14 @@ XStash intentionally supports the individual post and Article detail pages you o
 3. Select **Add to Chrome**, then confirm **Add extension**.
 4. Open Chrome's Extensions menu and pin **XStash** to the toolbar for easy access.
 
-> If an X page was already open before installation, refresh it once after installing XStash.
+> If an X page was already open before installation, refresh it once after installing XStash, or use the reload button in the XStash popup. Turning XStash on or off later takes effect at once.
 
 ### Option 2: Install from source
 
 Requirements:
 
-- Node.js 20.12 or newer (Node.js 20/22 LTS recommended)
-- Google Chrome 102 or newer
+- Node.js 22.13 or newer (an LTS release is recommended)
+- Google Chrome 112 or newer
 
 ```bash
 git clone https://github.com/jinhan261/xstash.git
@@ -217,22 +220,22 @@ Chrome assigns an ID to unpacked extensions by default. Contributors who need a 
 ## First-time setup and use
 
 1. Select the XStash icon in the Chrome toolbar.
-2. Choose one or more destinations: Markdown, PDF, or Notion.
-3. Review the privacy disclosure and select **Save and enable**.
-4. If Notion is enabled, enter an Integration Token and parent-page URL or ID.
-5. Open or refresh an X post or Article detail page.
-6. Select the XStash mark beside X's Share button, then choose an export format.
+2. Choose Markdown and PDF, review the privacy disclosure, and select **Agree and enable**. This is your agreement that XStash may read the X pages you open in order to export them.
+3. Open an X post or Article detail page.
+4. Select the XStash mark beside X's Share button and choose a format, or export the current page straight from the toolbar icon.
 
-Markdown downloads a `.md` file or an image-containing `.zip`. PDF opens an A4 preview followed by Chrome's print dialog. Notion saves the content to the workspace you configured.
+Markdown downloads a `.md` file or an image-containing `.zip`. PDF opens an A4 preview in a new tab, followed by Chrome's print dialog. Notion saves the content to the workspace you configured. You can cancel while images are downloading or being saved to Notion, and retry after a failure. Dates use your computer's time zone. File names, YAML properties, language, and withdrawing consent are under **Settings** in the toolbar popup.
 
 ### Notion setup
 
 1. Create an internal integration at [Notion Integrations](https://www.notion.so/my-integrations).
 2. Open the desired parent page and add the integration under **Connections**.
-3. Paste the token and parent-page URL into the XStash settings.
-4. Save the settings. XStash validates access before reporting that Notion is connected.
+3. Open **Settings** in the XStash popup, tick Notion, and paste the token and parent-page URL.
+4. Select **Connect Notion**. XStash validates access before saving anything.
 
-The first export creates an `XStash Archive` database. Later exports append entries to the same database.
+Select **Disconnect** in the same place at any time, then select it again to confirm. The token is deleted from this device at once.
+
+The first export creates an `XStash Archive` database. Later exports append entries to the same database. Images over your workspace's file limit are saved at a smaller size, and videos at a lower quality; images or videos that still cannot be uploaded are linked, and XStash tells you so.
 
 ## Privacy model
 
@@ -246,16 +249,17 @@ XStash has no backend server and includes no telemetry, analytics, advertising, 
 | Notion export | Sent directly from the extension to Notion, only after your action |
 | Notion token | This Chrome profile's extension-local storage |
 
-The Notion token is never stored in Chrome Sync or sent to the XStash developer. It is sent only to Notion's API for an explicit validation or export request. See the full [privacy policy](docs/privacy.html).
+The Notion token is never stored in Chrome Sync or sent to the XStash developer. It is sent only to Notion's API when you connect, check the connection, or export. See the full [privacy policy](docs/privacy.html).
 
 ## Permissions
 
 | Permission | Why it is needed |
 | --- | --- |
 | `downloads` | Reliably save user-requested Markdown and ZIP files |
-| `storage` | Remember formats, language, consent, and optional Notion settings |
+| `offscreen` | Bundle text and images into a file in a hidden page inside the browser |
+| `storage` | Remember formats, language, consent, and optional Notion settings; hold PDF previews in memory |
 | `x.com`, `twitter.com` | Read the post or Article detail page you choose to export |
-| `pbs.twimg.com` | Fetch original-resolution images for Markdown and PDF |
+| `pbs.twimg.com` | Fetch the original-resolution images an export needs |
 | `api.notion.com` | Validate and export to your Notion workspace after an explicit action |
 
 ## Development

@@ -17,6 +17,26 @@ describe('sanitizeFilename', () => {
   });
 });
 
+describe('sanitizeFilename: names Chrome refuses', () => {
+  it('drops the invisible joiners inside combined emoji and zero-width characters', () => {
+    for (const name of ['程序员👩‍💻日常', '🏳️‍🌈', 'zero\u200bwidth', 'rtl\u202e', 'bom\ufeff']) {
+      expect(sanitizeFilename(name)).not.toMatch(/\p{Cf}/u);
+    }
+    expect(sanitizeFilename('程序员👩‍💻日常')).toBe('程序员👩💻日常');
+  });
+  it('never cuts an emoji in half', () => {
+    const name = sanitizeFilename('a'.repeat(9) + '😀tail', 10);
+    expect(name).toBe('a'.repeat(9) + '😀');
+  });
+  it('stays under the file-system byte limit for long CJK or emoji titles', () => {
+    expect(new TextEncoder().encode(sanitizeFilename('😀'.repeat(200), 200)).length).toBeLessThanOrEqual(200);
+  });
+  it('avoids a leading ~ and Windows device names', () => {
+    expect(sanitizeFilename('~draft')).toBe('draft');
+    expect(sanitizeFilename('CON')).toBe('_CON');
+  });
+});
+
 describe('firstSentence', () => {
   it('takes up to the first CJK/ASCII terminator', () => {
     expect(firstSentence('这是第一句。这是第二句。')).toBe('这是第一句');
@@ -48,6 +68,20 @@ describe('docBaseName', () => {
   it('falls back to <kind>-<id> when there is no usable text', () => {
     expect(docBaseName(base({ blocks: [{ type: 'image', media: { remoteUrl: 'x' } }] }))).toBe('tweet-42');
     expect(docBaseName(base({ kind: 'article', title: '' }))).toBe('article-42');
+  });
+});
+
+describe('docBaseName styles', () => {
+  const doc: Document = {
+    kind: 'article', title: 'T', blocks: [],
+    meta: { id: '1', url: 'u', author: { name: 'A', handle: 'alice' }, createdAt: '2026-03-04T00:00:00.000Z' },
+  };
+  it('adds the date and author in the chosen order', () => {
+    expect(docBaseName(doc, 'date-title')).toBe('2026-03-04 - T');
+    const late = { ...doc, meta: { ...doc.meta, createdAt: '2026-03-04T23:30:00.000Z' } };
+    expect(docBaseName(late, 'date-title')).toBe('2026-03-05 - T'); // already the next day for the reader
+    expect(docBaseName(doc, 'author-title')).toBe('@alice - T');
+    expect(docBaseName(doc, 'date-author-title')).toBe('2026-03-04 - @alice - T');
   });
 });
 
