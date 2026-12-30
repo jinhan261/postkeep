@@ -126,11 +126,12 @@ describe('disconnectNotion', () => {
 });
 
 describe('resolveExportFormats', () => {
-  it('starts with no formats selected', () => {
-    expect(resolveExportFormats({})).toEqual([]);
+  it('always leaves one format, so that the menu is never empty', () => {
+    expect(resolveExportFormats({})).toEqual(['markdown']);
+    expect(resolveExportFormats({ exportFormats: [] })).toEqual(['markdown']);
   });
   it('does not infer a format from existing Notion configuration', () => {
-    expect(resolveExportFormats({ notionParentPageId: 'parent' })).toEqual([]);
+    expect(resolveExportFormats({ notionParentPageId: 'parent' })).toEqual(['markdown']);
   });
   it('uses the explicit non-empty selection and ignores invalid values', () => {
     expect(resolveExportFormats({ exportFormats: ['notion', 'bad' as any, 'markdown'] }))

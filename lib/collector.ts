@@ -1,34 +1,62 @@
+import { normalizeResult } from './parser/normalize';
+
 // Caches raw X tweet/article "result" objects keyed by rest_id.
 // Bounded: a long browsing session would otherwise keep every post it ever saw.
 const MAX_CACHED = 400;
 const byId = new Map<string, any>();
+/** Each raw result in the shape the parsers read, translated once. */
+const normalized = new WeakMap<object, any>();
 
+const isId = (value: unknown): value is string => typeof value === 'string' && /^\d+$/.test(value);
+
+/** A post that carries something to export. X also sends bare references (an id and an author) to posts it does not show. */
 function isTweetResult(o: any): boolean {
-  if (typeof o?.rest_id !== 'string' || !/^\d+$/.test(o.rest_id)) return false;
-  if (typeof o.__typename === 'string') return o.__typename.startsWith('Tweet');
-  if (o.legacy?.screen_name != null) return false;
-  return o.legacy != null || o.note_tweet != null || o.article != null;
+  if (!isId(o?.rest_id)) return false;
+  if (typeof o.__typename === 'string' ? !o.__typename.startsWith('Tweet') : o.legacy?.screen_name != null) return false;
+  return o.legacy?.full_text != null || o.details?.full_text != null || !!o.media_entities2?.length
+    || !!o.note_tweet?.note_tweet_results?.result?.text || !!o.article?.article_results?.result;
 }
 
-/** How much usable content a result carries; used so a later stub never replaces a full capture. */
-function richness(o: any): number {
-  return (o.core?.user_results?.result ? 1 : 0)
-    + (o.legacy?.full_text != null ? 2 : 0)
-    + (o.note_tweet?.note_tweet_results?.result?.text ? 2 : 0)
-    + (o.article?.article_results?.result ? 1 : 0)
-    + (o.article?.article_results?.result?.content_state ? 4 : 0);
+/** The new client sometimes puts the id only on the wrapper around a post. */
+function passIdDown(wrapper: any): void {
+  const result = wrapper?.result;
+  const post = result?.__typename === 'TweetWithVisibilityResults' ? result.tweet : result?.__typename === 'Tweet' ? result : null;
+  if (post && !post.rest_id && isId(wrapper.rest_id)) post.rest_id = wrapper.rest_id;
+}
+
+const ITEM_KEYS = ['id_str', 'media_id', 'media_url_https', 'key'];
+const sameItems = (a: any[], b: any[]): boolean => a.length === b.length && a.every((item, i) => {
+  const key = ITEM_KEYS.find((k) => item?.[k] != null && b[i]?.[k] != null);
+  return !!key && item[key] === b[i][key];
+});
+
+/**
+ * Join two captures of one post. Each response holds only the fields its part of the page shows:
+ * one has the video files, another the Article body. Newer values win, but nothing already known is lost.
+ */
+function merge(older: any, newer: any): any {
+  if (newer == null) return older;
+  if (older == null || typeof older !== 'object' || typeof newer !== 'object') return newer;
+  if (Array.isArray(older) && Array.isArray(newer)) {
+    if (sameItems(older, newer)) return newer.map((item, i) => merge(older[i], item));
+    return newer.length < older.length ? older : newer;
+  }
+  if (Array.isArray(older) || Array.isArray(newer)) return newer;
+  const out = { ...older };
+  for (const key of Object.keys(newer)) out[key] = merge(older[key], newer[key]);
+  return out;
 }
 
 function remember(o: any): void {
-  const previous = byId.get(o.rest_id);
-  const kept = previous && richness(previous) > richness(o) ? previous : o;
+  const merged = merge(byId.get(o.rest_id), o);
   byId.delete(o.rest_id); // re-insert so Map order tracks recency
-  byId.set(o.rest_id, kept);
+  byId.set(o.rest_id, merged);
 }
 
 function walk(node: any, visit: (o: any) => void, seen = new Set<any>()): void {
   if (!node || typeof node !== 'object' || seen.has(node)) return;
   seen.add(node);
+  passIdDown(node);
   if (isTweetResult(node)) visit(node);
   if (Array.isArray(node)) { for (const v of node) walk(v, visit, seen); return; }
   for (const k of Object.keys(node)) walk(node[k], visit, seen);
@@ -56,8 +84,12 @@ export function ingest(body: string, pagePostId?: string): void {
   trim(pagePostId);
 }
 
+/** A captured post in the shape the parsers read, whichever X client asked for it. */
 export function getTweetResult(id: string): any | undefined {
-  return byId.get(id);
+  const raw = byId.get(id);
+  if (!raw) return undefined;
+  if (!normalized.has(raw)) normalized.set(raw, normalizeResult(raw));
+  return normalized.get(raw);
 }
 
 const authorKey = (r: any): string => String(
@@ -71,7 +103,7 @@ const parentId = (r: any): string | undefined => r?.legacy?.in_reply_to_status_i
  * already loaded on the page. Returns just `[id]` when there is no thread.
  */
 export function getThreadIds(id: string): string[] {
-  const focal = byId.get(id);
+  const focal = getTweetResult(id);
   const author = focal && authorKey(focal);
   if (!author) return [id];
 
@@ -79,7 +111,7 @@ export function getThreadIds(id: string): string[] {
   const seen = new Set(chain);
   for (let current = focal; ;) {
     const parent = parentId(current);
-    const result = parent && !seen.has(parent) ? byId.get(parent) : undefined;
+    const result = parent && !seen.has(parent) ? getTweetResult(parent) : undefined;
     if (!result || authorKey(result) !== author) break;
     chain.unshift(parent!);
     seen.add(parent!);
@@ -87,7 +119,8 @@ export function getThreadIds(id: string): string[] {
   }
 
   const firstReply = new Map<string, string>();
-  for (const [childId, child] of byId) {
+  for (const childId of byId.keys()) {
+    const child = getTweetResult(childId);
     const parent = parentId(child);
     if (!parent || authorKey(child) !== author) continue;
     const known = firstReply.get(parent);

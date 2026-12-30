@@ -6,6 +6,7 @@ import { fetchImage, fetchImages, type ImageData } from '@/lib/net';
 import { readPdfJob, type PdfJob } from '@/lib/pdf-job';
 import { renderPdfBody, type LoadedImage, type LoadedImages } from '@/lib/render/pdf';
 import { isLongImage, sliceOffsets } from '@/lib/render/slices';
+import { ribbon } from '@/lib/ui/parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const images: LoadedImages = {};
@@ -88,10 +89,18 @@ async function show({ doc, lang }: PdfJob): Promise<void> {
   const page = $('page');
   const render = (loading: boolean) => { page.innerHTML = renderPdfBody(doc, images, lang, { loading }); }; // the renderer escapes every value from X
   render(true);
-  page.hidden = false;
+  $('paper').hidden = false;
+  // The bookmark comes down as the images arrive.
+  const mark = ribbon();
+  const show = (part: number) => mark.style.setProperty('--part', String(part));
+  show(0);
+  $('paper').append(mark);
 
   const sources = new Map(collectMedia(doc).map((media) => [media.remoteUrl, printImageUrl(media)]));
-  const load = () => loadImages(sources, (done) => { $('status').textContent = text.loading(done, sources.size); });
+  const load = () => loadImages(sources, (done) => {
+    $('status').textContent = text.loading(done, sources.size);
+    if (sources.size) show(done / sources.size);
+  });
   let missing = await load();
   render(false);
   while (missing.length && await askAboutMissing(missing.length, sources.size, text) === 'retry') {
@@ -101,6 +110,7 @@ async function show({ doc, lang }: PdfJob): Promise<void> {
   }
   await Promise.all([...page.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
 
+  show(1);
   $('status').textContent = text.ready;
   $('print').textContent = text.print;
   $('print').hidden = false;

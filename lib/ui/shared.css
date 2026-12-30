@@ -1,0 +1,69 @@
+/*
+ * One look for every XStash surface: the panels on X, the toolbar popup and the PDF preview.
+ *
+ * A saved post is a page with a bookmark in it. The post itself is always drawn as that page, set in a
+ * book face; XStash's own words use the system face. Green means "kept" and nothing else, so buttons,
+ * switches and links are ink. Each surface brings its own --ink, --muted, --bg, --paper and --edge.
+ */
+:root, .root {
+  --kept-top: #45d69c; --kept: #12ad72; --partial: #b8730f; --failed: #cf3a2f;
+  --fill: color-mix(in srgb, var(--ink) 6%, transparent);
+  --fill-hover: color-mix(in srgb, var(--ink) 10%, transparent);
+  --fill-press: color-mix(in srgb, var(--ink) 15%, transparent);
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* Windows has no good Chinese book face, so it falls back to its interface face rather than SimSun. */
+  --font-page: Charter, Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Microsoft YaHei", serif;
+
+  --radius-page: 5px; --radius-tile: 14px; --radius-panel: 22px;
+
+  --dur-press: 80ms; --dur-quick: 150ms; --dur-open: 250ms; --dur-leave: 300ms; --dur-arrive: 400ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1); --ease-pop: cubic-bezier(.34, 1.36, .64, 1);
+}
+
+/* The page: the post as it will be saved, printed small. --scale is relative to 208 × 264. */
+.leaf { --scale: .25; position: relative; isolation: isolate; flex: none; width: calc(208px * var(--scale)); height: calc(264px * var(--scale)); }
+.leaf .page, .leaf::before, .leaf::after { position: absolute; inset: 0; border-radius: var(--radius-page); background: var(--paper); box-shadow: 0 0 0 .5px var(--edge), 0 1px 3px rgb(0 0 0 / .14); }
+.leaf .page { overflow: hidden; }
+.leaf .print { display: flex; flex-direction: column; gap: 14px; width: 208px; height: 264px; padding: 22px 18px 0; transform: scale(var(--scale)); transform-origin: 0 0; color: var(--paper-ink); font: 20px/1.45 var(--font-page); overflow-wrap: anywhere; }
+.leaf .print p { flex: none; margin: 0; max-height: 116px; overflow: hidden; }
+.leaf .print p:only-child { max-height: none; }
+.leaf .print img { flex: 1; width: calc(100% + 36px); min-height: 0; margin: 0 -18px; object-fit: cover; }
+/* A thread is a stack of pages. */
+.leaf::before, .leaf::after { content: ""; z-index: -1; opacity: 0; transition: opacity var(--dur-quick), translate var(--dur-open) var(--ease-out); }
+.leaf[data-stack]::before { opacity: 1; translate: 3px 3px; }
+.leaf[data-stack]::after { z-index: -2; opacity: 1; translate: 6px 6px; }
+
+/* The bookmark. --part (0 to 1) is how much of the post is kept: the ribbon comes down with it. */
+.ribbon { --part: 1; display: grid; width: 22px; height: 30px; pointer-events: none; }
+.ribbon svg { grid-area: 1 / 1; width: 100%; height: 100%; overflow: visible; }
+.ribbon .track { fill: var(--ribbon-track, color-mix(in srgb, var(--ink) 16%, var(--bg))); }
+.ribbon .kept { clip-path: inset(0 0 calc(100% - var(--part) * 100%) 0); transition: clip-path var(--dur-open) linear; }
+.ribbon .from { stop-color: var(--ribbon-color, var(--kept-top)); }
+.ribbon .to { stop-color: var(--ribbon-color, var(--kept)); }
+.ribbon .kept .back { fill: var(--ribbon-color, var(--kept-top)); opacity: .5; }
+.ribbon .glyph { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Where a post can go. */
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.tile { display: grid; gap: 6px; justify-items: center; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; line-height: 16px; cursor: pointer; }
+.tile[hidden] { display: none; }
+.tile .box { display: grid; place-items: center; width: 100%; height: 48px; border-radius: var(--radius-tile); background: var(--fill); transition: background-color var(--dur-quick), scale var(--dur-open) var(--ease-out); }
+.tile svg { grid-area: 1 / 1; width: 21px; height: 21px; fill: currentColor; transition: opacity var(--dur-quick); }
+.tile .icon[data-wide] { width: 26px; height: 26px; }
+.tile:active .box { background: var(--fill-press); scale: .96; transition-duration: var(--dur-press); }
+.tile:focus-visible { outline: none; }
+.tile:focus-visible .box { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .tile:hover:not(:active) .box { background: var(--fill-hover); } }
+
+/* The only control for a setting that is on or off. */
+.switch { flex: none; appearance: none; position: relative; width: 36px; height: 22px; margin: 0; border-radius: 11px; background: color-mix(in srgb, var(--ink) 22%, transparent); cursor: pointer; transition: background-color var(--dur-quick); }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: translate var(--dur-quick) var(--ease-out); }
+.switch:checked { background: var(--ink); }
+.switch:checked::before { translate: 14px 0; background: var(--bg); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile:active .box { scale: 1; }
+  .leaf::before, .leaf::after, .switch::before, .ribbon .kept { transition: none; }
+}

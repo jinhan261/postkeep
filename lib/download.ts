@@ -58,7 +58,7 @@ async function save(url: string, filename: string, fallbackName: string): Promis
   }
   const state = await settled(id);
   if (state === 'cancelled' || state === 'failed') return { ok: false, error: state };
-  return state === 'pending' ? { ok: true, pending: true } : { ok: true };
+  return state === 'pending' ? { ok: true, id, pending: true } : { ok: true, id };
 }
 
 async function bundleOffscreen(request: OffscreenRequest, signal?: AbortSignal): Promise<BundleResult | undefined> {
@@ -88,7 +88,7 @@ export async function downloadMarkdown({ jobId, doc, baseName, lang, frontmatter
       const extension = file.filename.slice(file.filename.lastIndexOf('.'));
       const result = await save(file.url, file.filename, fallbackBase + extension);
       inUse = !!result.pending; // the hidden page lets go of it by itself later
-      return { ...result, total: file.total, missing: file.missing };
+      return { ...result, total: file.total, missing: file.missing, missingVideos: file.missingVideos };
     }
     // Bundling failed: the text is still worth saving, with images as links.
     const text = renderMarkdown(doc, { lang, frontmatter });

@@ -1,3 +1,5 @@
+import shared from './shared.css?inline';
+
 /** X has its own theme switch, so read the page rather than the system preference. */
 export function isDarkPage(): boolean {
   const match = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g)?.map(Number);
@@ -6,20 +8,26 @@ export function isDarkPage(): boolean {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
 }
 
-const BASE = `
+/**
+ * On X, our panels take X's own colours and typeface. The newer client publishes its colours as custom
+ * properties, which reach into a shadow root, so its high-contrast mode applies here too. The values
+ * after each comma are the same colours for the older client.
+ */
+const ON_X = `
   :host { all:initial; }
   * { box-sizing:border-box; }
   .root {
-    --bg:#fff; --ink:#17202a; --muted:#5b6673; --line:#dfe5ea; --hover:#f1f4f6; --tint:#eaf6f1;
-    --accent:#16845b; --focus:#1769e0; --danger:#c33d3d; --shadow:0 18px 45px rgba(22,34,49,.2);
-    color:var(--ink); font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --bg:var(--x-bg-modal,#fff); --ink:var(--x-fg-primary,#0f1419); --muted:var(--x-fg-secondary,#5b6670);
+    --edge:var(--x-border-normal,rgb(0 0 0/.15)); --focus:var(--x-fg-brand,#1d9bf0);
+    --paper:#fdfefc; --paper-ink:#1b211e; --shadow:0 0 0 .5px var(--edge),0 2px 6px rgb(0 0 0/.06),0 12px 32px rgb(0 0 0/.14);
+    color:var(--ink); font:15px/20px TwitterChirp,var(--font-ui); -webkit-font-smoothing:antialiased; text-autospace:normal;
   }
   .root.dark {
-    --bg:#16181c; --ink:#f2f4f6; --muted:#9aa6b2; --line:#333941; --hover:#23272d; --tint:#202d29;
-    --accent:#55c99a; --focus:#7ab0ff; --danger:#ff8a8a; --shadow:0 18px 45px rgba(0,0,0,.48);
+    --bg:var(--x-bg-modal,#16181c); --ink:var(--x-fg-primary,#e7e9ea); --muted:var(--x-fg-secondary,#8b98a5);
+    --edge:var(--x-border-normal,rgb(255 255 255/.15)); --shadow:0 0 0 .5px var(--edge),0 12px 32px rgb(0 0 0/.5);
   }
-  button { font:inherit; color:inherit; cursor:pointer; }
-  button:focus-visible, label:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; }
+  button { font:inherit; color:inherit; cursor:pointer; user-select:none; }
+  b { font-weight:500; }
 `;
 
 /** A shadow root keeps X's styles out of our UI and ours out of X. */
@@ -28,9 +36,16 @@ export function createSurface(className: string, css: string): { host: HTMLEleme
   host.className = className;
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
-  style.textContent = BASE + css;
+  style.textContent = shared + ON_X + css;
   const root = document.createElement('div');
   root.className = isDarkPage() ? 'root dark' : 'root';
   shadow.append(style, root);
   return { host, root, shadow };
+}
+
+/** Play the leaving transition of an element that is already in its closed state, then remove it. */
+export function removeAfterTransition(root: Element, remove: () => void): void {
+  const running = root.getAnimations?.() ?? [];
+  if (running.length) void Promise.allSettled(running.map((animation) => animation.finished)).then(remove);
+  else remove();
 }

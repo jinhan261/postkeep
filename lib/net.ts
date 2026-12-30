@@ -2,6 +2,8 @@ export interface ImageData { bytes: Uint8Array<ArrayBuffer>; mime: string }
 export type ImageFetcher = (url: string, signal?: AbortSignal) => Promise<ImageData | null>;
 
 const IMAGE_HOST = 'pbs.twimg.com';
+/** Allows requests from other origins, so XStash needs no host permission for it. */
+const VIDEO_HOST = 'video.twimg.com';
 /** Chrome throttles extension requests that keep failing with 5xx, so back off instead of hammering. */
 const RETRY_DELAYS = [800, 2500];
 const REQUEST_TIMEOUT = 30_000;
@@ -105,4 +107,79 @@ export async function fetchImages(
     onProgress?.(done, urls.length);
   });
   return found;
+}
+
+/** After this long, the speed of a download says whether it can finish in time. */
+const JUDGE_SPEED_AFTER = 8000;
+
+export interface VideoOptions {
+  /** Take a lower quality rather than exceed this many bytes. */
+  maxBytes: number;
+  /** When `signal` will fire (as in `Date.now()`): take a lower quality if this one would be too slow. */
+  deadline?: number;
+  signal?: AbortSignal;
+  /** In bytes. `size` is 0 when X does not say how large the file is. */
+  onProgress?: (received: number, size: number) => void;
+}
+export type VideoFetcher = (variants: readonly string[], options: VideoOptions) => Promise<Blob | null>;
+
+/** This quality does not fit, in bytes or in time; a lower one may. */
+class DoesNotFit extends Error {}
+
+/** Read a response as it arrives, calling `onData` for each piece. */
+async function readVideo(response: Response, { maxBytes, deadline = Infinity, onProgress }: VideoOptions, onData: () => void): Promise<Blob> {
+  const size = Number(response.headers.get('content-length') ?? 0);
+  if (size > maxBytes) throw new DoesNotFit();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const started = Date.now();
+  let received = 0;
+  const reader = response.body!.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onData();
+    received += value.byteLength;
+    const elapsed = Date.now() - started;
+    const tooSlow = elapsed > JUDGE_SPEED_AFTER && Date.now() + (elapsed / received) * (size - received) > deadline;
+    if (received > maxBytes || tooSlow) throw new DoesNotFit();
+    chunks.push(value as Uint8Array<ArrayBuffer>);
+    onProgress?.(received, size);
+  }
+  if (size && received < size) throw new TypeError('incomplete');
+  return new Blob(chunks, { type: 'video/mp4' });
+}
+
+/**
+ * Fetch the best quality of an X video that fits. Retries temporary failures; returns null when
+ * no quality fits or the video is unavailable. A slow download may take as long as `signal`
+ * allows, but not stop: 30 seconds without data count as a failure.
+ */
+export async function fetchVideo(variants: readonly string[], options: VideoOptions): Promise<Blob | null> {
+  const { signal } = options;
+  const urls = variants.filter((url) => url.startsWith(`https://${VIDEO_HOST}/`));
+  for (const [index, url] of urls.entries()) {
+    // Nothing is lower than the last one, so let it try until the end.
+    const limits = index === urls.length - 1 ? { ...options, deadline: undefined } : options;
+    for (let attempt = 0; ; attempt += 1) {
+      if (signal?.aborted) return null;
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      let timer = setTimeout(abort, REQUEST_TIMEOUT);
+      const restart = () => { clearTimeout(timer); timer = setTimeout(abort, REQUEST_TIMEOUT); };
+      signal?.addEventListener('abort', abort);
+      try {
+        const response = await fetch(url, { credentials: 'omit', signal: controller.signal });
+        if (response.ok) return await readVideo(response, limits, restart);
+        if (response.status < 500 && response.status !== 429) break; // this quality does not exist: try the next
+      } catch (error) {
+        if (error instanceof DoesNotFit) { abort(); break; }
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+      }
+      if (attempt >= RETRY_DELAYS.length) return null;
+      await wait(RETRY_DELAYS[attempt], signal);
+    }
+  }
+  return null;
 }

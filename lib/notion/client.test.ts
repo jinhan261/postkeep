@@ -6,7 +6,7 @@ vi.mock('../settings', () => ({
 }));
 
 import {
-  ensureDatabase, createRow, appendBlocks, validateNotionConnection, runNotionExport, batchBlocks, fitProperties, NOTION_VERSION,
+  ensureDatabase, createRow, appendBlocks, findNotionTargets, validateNotionConnection, runNotionExport, batchBlocks, fitProperties, NOTION_VERSION,
 } from './client';
 import type { Document } from '../model';
 
@@ -78,21 +78,62 @@ describe('error', () => {
   });
 });
 
-describe('validateNotionConnection', () => {
-  it('verifies that the token can read the configured parent page', async () => {
-    mockFetch([{ json: { id: 'page1' } }]);
-    await expect(validateNotionConnection('tok', 'page1')).resolves.toEqual({ ok: true });
-    expect(calls[0].url).toBe('https://api.notion.com/v1/pages/page1');
-    expect(calls[0].init.method).toBe('GET');
+/** Answers by method and path; anything else does not exist. */
+function mockNotion(routes: Record<string, any>) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => {
+    const path = url.replace('https://api.notion.com/v1', '');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path, body });
+    const route = routes[`${init.method} ${path}`];
+    const json = typeof route === 'function' ? route(body) : route;
+    return new Response(JSON.stringify(json ?? {}), { status: json ? json.status ?? 200 : 404 });
+  }));
+}
+const text = (value: string) => [{ plain_text: value }];
+const page = (id: string, title: string, parent: any = { type: 'workspace' }) => ({ id, parent, properties: { Name: { type: 'title', title: text(title) } } });
+const archive = { id: 'd-b', title: text('XStash Archive'), parent: { type: 'page_id', page_id: 'sy-nc' } };
+const found = (databases: any[], pages: any[]) => ({ 'POST /search': (body: any) => ({ results: body.filter.value === 'database' ? databases : pages }) });
+
+describe('findNotionTargets', () => {
+  it('offers the archive first, then the pages the user gave the connection', async () => {
+    mockNotion(found([archive, { id: 'x', title: text('Not XStash Archive') }], [
+      page('sync', 'Sync'), page('inner', 'Inside Sync', { type: 'page_id', page_id: 'sy-nc' }),
+      page('row', 'A saved post', { type: 'database_id', database_id: 'db' }), page('col', 'In a column', { type: 'block_id', block_id: 'b' }),
+      page('given', 'Its parent is not shared', { type: 'page_id', page_id: 'hidden' }), { ...page('old', 'Deleted'), in_trash: true },
+    ]));
+    await expect(findNotionTargets('t')).resolves.toEqual({ targets: [
+      { title: 'XStash Archive', databaseId: 'db', parentPageId: 'sync' },
+      { title: 'Sync', parentPageId: 'sync' }, { title: 'Its parent is not shared', parentPageId: 'given' },
+    ] });
   });
+  it('finds nothing for a connection without any page', async () => {
+    mockNotion(found([], []));
+    await expect(findNotionTargets('t')).resolves.toEqual({ targets: [] });
+  });
+  it('takes a link to a database as well as one to a page', async () => {
+    mockNotion({ 'GET /databases/db': archive, 'GET /pages/pg': page('pg', 'Notes') });
+    await expect(findNotionTargets('t', 'db')).resolves.toEqual({ targets: [{ title: 'XStash Archive', databaseId: 'db', parentPageId: 'sync' }] });
+    await expect(findNotionTargets('t', 'pg')).resolves.toEqual({ targets: [{ title: 'Notes', parentPageId: 'pg' }] });
+    await expect(findNotionTargets('t', 'other')).resolves.toEqual({ error: 'parent-inaccessible' });
+  });
+  it('reports an invalid token', async () => {
+    mockNotion({ 'POST /search': { status: 401 } });
+    await expect(findNotionTargets('bad')).resolves.toEqual({ error: 'invalid-token' });
+  });
+});
 
-  it('distinguishes an invalid token from an inaccessible parent page', async () => {
-    mockFetch([{ status: 401, json: { message: 'unauthorized' } }]);
-    await expect(validateNotionConnection('bad', 'page1')).resolves.toEqual({ error: 'invalid-token' });
-
-    calls = [];
-    mockFetch([{ status: 404, json: { message: 'not found' } }]);
-    await expect(validateNotionConnection('tok', 'missing')).resolves.toEqual({ error: 'parent-inaccessible' });
+describe('validateNotionConnection', () => {
+  it('names the place, and accepts that the database was deleted while its page is still there', async () => {
+    mockNotion({ 'GET /databases/db': archive, 'GET /pages/pg': page('pg', 'Notes') });
+    await expect(validateNotionConnection('t', { databaseId: 'db', parentPageId: 'pg' })).resolves.toEqual({ ok: true, title: 'XStash Archive' });
+    await expect(validateNotionConnection('t', { databaseId: 'gone', parentPageId: 'pg' })).resolves.toEqual({ ok: true, title: 'Notes' });
+    await expect(validateNotionConnection('t', { databaseId: 'gone' })).resolves.toEqual({ error: 'parent-inaccessible' });
+  });
+  it('distinguishes an invalid token from an inaccessible page', async () => {
+    mockNotion({ 'GET /databases/pg': { status: 401 } });
+    await expect(validateNotionConnection('bad', { parentPageId: 'pg' })).resolves.toEqual({ error: 'invalid-token' });
+    mockNotion({});
+    await expect(validateNotionConnection('t', { parentPageId: 'pg' })).resolves.toEqual({ error: 'parent-inaccessible' });
   });
 });
 
@@ -199,6 +240,23 @@ describe('runNotionExport', () => {
     notion({ ...happy, 'POST /file_uploads': () => { job.abort(); return { json: { id: 'up' } }; } });
     await expect(runNotionExport(doc(8), { signal: job.signal })).resolves.toEqual({ error: 'cancelled' });
     expect(sent('POST', '/pages')).toHaveLength(0);
+  });
+  it('finds an archive that search does not list yet, instead of making a second one', async () => {
+    delete settings.notionDbId;
+    notion({
+      ...happy, 'POST /search': () => ({ json: { results: [] } }),
+      'GET /blocks/parent/children': () => ({ json: { results: [{ type: 'child_database', id: 'db', child_database: { title: 'XStash Archive' } }] } }),
+    });
+    await expect(runNotionExport(doc())).resolves.toMatchObject({ ok: true });
+    expect(settings.notionDbId).toBe('db');
+    expect(sent('POST', '/databases')).toHaveLength(0);
+  });
+  it('saves to a database without knowing the page it is on', async () => {
+    delete settings.notionParentPageId;
+    notion(happy);
+    await expect(runNotionExport(doc())).resolves.toMatchObject({ ok: true });
+    settings.notionDbId = 'gone';
+    await expect(runNotionExport(doc())).resolves.toEqual({ error: 'parent-inaccessible' });
   });
   it('finds an existing archive before creating one, and creates only one for parallel exports', async () => {
     delete settings.notionDbId;

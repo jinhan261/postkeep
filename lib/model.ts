@@ -13,6 +13,7 @@ export interface MediaRef {
   localPath?: string;       // zip-relative path, filled while bundling
   videoUrl?: string;        // playable .mp4 for animated_gif/video (remoteUrl is the static poster)
   videoVariants?: string[]; // every .mp4 of that video, best quality first
+  localVideoPath?: string;  // zip-relative path of the video, filled while bundling
   mime?: string;
   width?: number;
   height?: number;
@@ -68,6 +69,19 @@ export function collectMedia(doc: Document): MediaRef[] {
     else if (block.type === 'tweet_ref' && block.media) refs.push(...block.media);
   }
   return refs.filter((ref) => !!ref.remoteUrl);
+}
+
+/** What a document holds besides its text. A video is an image with a playable file or a "video" marker after it. */
+export function countContents(doc: Document): { images: number; videos: number; posts: number } {
+  let images = doc.coverImage ? 1 : 0;
+  let videos = 0;
+  doc.blocks.forEach((block, i) => {
+    if (block.type !== 'image') return;
+    const next = doc.blocks[i + 1];
+    if (block.media.videoUrl || (next?.type === 'unsupported' && next.label === 'video')) videos += 1;
+    else images += 1;
+  });
+  return { images, videos, posts: doc.blocks.filter((block) => block.type === 'tweet_ref' && block.relation !== 'reply').length };
 }
 
 export const plainText = (runs: Inline[]): string => runs.map((run) => run.content).join('');

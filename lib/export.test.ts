@@ -5,7 +5,7 @@ const { send, state } = vi.hoisted(() => ({ send: vi.fn(), state: { doc: null as
 vi.mock('wxt/browser', () => ({ browser: { runtime: { id: 'x', sendMessage: send } } }));
 vi.mock('./resolve', () => ({ resolveDocument: () => state.doc }));
 vi.mock('./settings', () => ({ getPagePreferences: async () => ({ formats: [], lang: 'en', frontmatter: false, filenameStyle: 'title' }) }));
-import { handleProgress, markdownFor, runExport } from './export';
+import { handleProgress, runExport } from './export';
 
 const target = { id: '1', article: null, wholeThread: false };
 const base = {
@@ -36,6 +36,12 @@ describe('runExport', () => {
     toast().press('Retry');
     await vi.waitFor(() => expect(toast()).toMatchObject({ kind: 'success', message: 'Saved to your downloads' }));
   });
+  it('shows the saved file in its folder', async () => {
+    send.mockResolvedValue({ ok: true, id: 7 });
+    await runExport('markdown', target);
+    toast().press('Show file');
+    expect(requests('xstash:show-download')).toEqual([{ type: 'xstash:show-download', id: 7 }]);
+  });
   it('can cancel a running export, and shows how it really ended', async () => {
     let finish!: (value: unknown) => void;
     send.mockImplementation((m: any) => (m.type === 'xstash:cancel' ? Promise.resolve({ ok: true }) : new Promise((resolve) => { finish = resolve; })));
@@ -61,6 +67,21 @@ describe('runExport', () => {
     expect(toast().kind).toBe('warning');
     expect(toast().message).toMatch(/1 of 3 images.*Only part of this post.*1 item could not be exported and is marked in the file\.$/);
   });
+  it('shows how much of a video has arrived, and says when one stayed a link', async () => {
+    let finish!: (value: unknown) => void;
+    send.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const done = runExport('markdown', target);
+    await vi.waitFor(() => expect(requests('xstash:download-markdown')).toHaveLength(1));
+    const { jobId } = requests('xstash:download-markdown')[0];
+    handleProgress({ type: 'xstash:progress', jobId, step: 'video', done: 12 * 1024 ** 2, total: 77 * 1024 ** 2 });
+    expect(toast().message).toBe('Downloading video 12 / 77 MB');
+    handleProgress({ type: 'xstash:progress', jobId, step: 'video', done: 13 * 1024 ** 2, total: 0 });
+    expect(toast().message).toBe('Downloading video 13 MB');
+    finish({ ok: true, total: 1, missing: 0, missingVideos: 1 });
+    await done;
+    expect(toast()).toMatchObject({ kind: 'warning', labels: ['Retry'] });
+    expect(toast().message).toMatch(/^Saved to your downloads\. 1 video could not be included/);
+  });
   it('does not claim that an unfinished download is saved', async () => {
     send.mockResolvedValue({ ok: true, pending: true });
     await runExport('markdown', target);
@@ -74,19 +95,14 @@ describe('runExport', () => {
     toast().press('Save this thread');
     await vi.waitFor(() => expect(requests('xstash:notion-export').at(-1)).toMatchObject({ force: true }));
   });
+  it('counts a post that Notion already holds as kept', async () => {
+    send.mockResolvedValue({ ok: true, existing: true, url: 'https://www.notion.so/p' });
+    await runExport('notion', target);
+    expect(toast()).toMatchObject({ kind: 'success', labels: ['Open', 'Save another copy'] });
+  });
   it('points to settings when Notion is not connected', async () => {
     send.mockResolvedValue({ ok: false, error: 'no-token' });
     await runExport('notion', target);
     expect(toast().labels).toEqual(['Open settings']);
-  });
-});
-
-describe('markdownFor', () => {
-  it('returns what is missing along with the text', () => {
-    const prefs = { formats: [], lang: 'en' as const, frontmatter: false, filenameStyle: 'title' as const };
-    state.doc = structuredClone(base);
-    expect(markdownFor(target, prefs)).toMatchObject({ markdown: expect.stringContaining('hello'), note: null });
-    state.doc.truncated = true;
-    expect(markdownFor(target, prefs)!.note).toContain('Only part of this post');
   });
 });

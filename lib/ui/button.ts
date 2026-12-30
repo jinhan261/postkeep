@@ -1,80 +1,62 @@
 import { pageText } from '../i18n';
 import { extractStatusId, isDetailPath, isMediaViewerPath } from '../ids';
 import { openSettings, runExport } from '../export';
-import { threadLength } from '../resolve';
+import { previewOf } from '../preview';
+import { resolveDocument, threadLength } from '../resolve';
 import { getPagePreferences } from '../settings';
+import { actionBar, findBarePost, findPosts, postId, shareButton, shownPicture } from '../x-page';
 import { closeMenu, toggleMenu } from './menu';
 import { Toast } from './toast';
 
 const BTN_CLASS = 'xstash-export-btn';
-const POST_SELECTOR = 'article[data-testid="tweet"]';
-// The logo's two stacked bookmarks. The front one is solid green so it is not mistaken for X's own outlined bookmark button.
-const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M8.7 3.7H16a2.9 2.9 0 0 1 2.9 2.9v10.6"/><path fill="#00ba7c" d="M6.4 7h6.7a2.2 2.2 0 0 1 2.2 2.2v11.2a1 1 0 0 1-1.55.84l-4-2.64-4 2.64A1 1 0 0 1 4.2 20.4V9.2A2.2 2.2 0 0 1 6.4 7z"/></svg>';
+// The logo's two stacked bookmarks. The solid front one tells it apart from X's own outlined bookmark button.
+const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M8.7 3.7H16a2.9 2.9 0 0 1 2.9 2.9v10.6"/><path fill="currentColor" d="M6.4 7h6.7a2.2 2.2 0 0 1 2.2 2.2v11.2a1 1 0 0 1-1.55.84l-4-2.64-4 2.64A1 1 0 0 1 4.2 20.4V9.2A2.2 2.2 0 0 1 6.4 7z"/></svg>';
 
-function tweetIdFromArticle(article: HTMLElement): string | null {
-  // Prefer the tweet's own timestamp permalink: in a quote-tweet the quoted tweet's
-  // /status/ link can appear first in DOM order, so "first link wins" picks the wrong id.
-  // (Selectors article[data-testid="tweet"] / time / div[role="group"] are X's current
-  // markup — the first thing to check if buttons stop appearing after an X redesign.)
-  const timeLink = article.querySelector<HTMLAnchorElement>('a[href*="/status/"] time')?.closest('a');
-  const fromTime = timeLink && extractStatusId(timeLink.getAttribute('href') ?? '');
-  if (fromTime) return fromTime;
-  const links = article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]');
-  for (const a of links) {
-    const id = extractStatusId(a.getAttribute('href') ?? '');
-    if (id) return id;
-  }
-  return null;
-}
-
-function findNativeShare(group: HTMLElement): HTMLElement | null {
-  const legacy = group.querySelector<HTMLElement>('[data-testid="share"]');
-  if (legacy) return legacy;
-  const buttons = [...group.querySelectorAll<HTMLButtonElement>('button')];
-  for (let i = buttons.length - 1; i >= 0; i -= 1) {
-    if (!buttons[i].getAttribute('data-testid')) return buttons[i];
-  }
-  return null;
-}
-
-/** Prefer the action bar currently visible to the reader on X's Article pages. */
-export function pickActionBar(article: HTMLElement): HTMLElement | null {
-  const groups = [...article.querySelectorAll<HTMLElement>('div[role="group"]')];
-  const isBar = (g: HTMLElement) => !!g.querySelector(
-    '[data-testid="like"],[data-testid="unlike"],[data-testid="bookmark"],[data-testid="removeBookmark"],[data-testid="reply"]',
-  ) && !!findNativeShare(g);
-  const candidates = groups.filter(isBar);
-  const vh = typeof window === 'undefined' ? 800 : window.innerHeight || 800;
-  return candidates
-    .map((group) => {
-      const top = group.getBoundingClientRect().top;
-      const distance = top < 0 ? -top : top > vh ? top - vh : 0;
-      return { group, distance };
-    })
-    .sort((a, b) => a.distance - b.distance)[0]?.group ?? null;
+/** The button sits among X's own, so it is quiet like them, and turns the bookmark's green when it is about to be used. */
+const CSS = `
+  .${BTN_CLASS} { display:grid; place-items:center; align-self:center; margin:0; padding:0; border:0; border-radius:999px; outline:none; background:transparent; line-height:0; cursor:pointer; transition:color 150ms,background-color 150ms,scale 250ms cubic-bezier(.22,1,.36,1); }
+  .${BTN_CLASS} svg { display:block; }
+  .${BTN_CLASS}[aria-expanded="true"] { color:#12ad72 !important; background:rgb(18 173 114/.12); }
+  .${BTN_CLASS}:active { scale:.95; transition-duration:80ms; }
+  .${BTN_CLASS}:focus-visible { box-shadow:0 0 0 2px var(--x-fg-brand,rgb(29 155 240)); }
+  @media (hover:hover) and (pointer:fine) { .${BTN_CLASS}:hover { color:#12ad72 !important; background:rgb(18 173 114/.12); } }
+  @media (prefers-reduced-motion:reduce) { .${BTN_CLASS}:active { scale:1; } }
+`;
+function addStyles(): void {
+  if (document.querySelector('style[data-xstash]')) return;
+  const style = Object.assign(document.createElement('style'), { textContent: CSS });
+  style.dataset.xstash = '';
+  document.head.appendChild(style);
 }
 
 /** The post this page is about, together with its element. */
 export function pagePost(): { id: string; article: HTMLElement | null } | null {
   if (!isDetailPath(location.pathname)) return null;
   const id = extractStatusId(location.pathname)!;
-  const posts = [...document.querySelectorAll<HTMLElement>(POST_SELECTOR)];
-  const article = posts.find((post) => tweetIdFromArticle(post) === id) ?? (posts.length === 1 ? posts[0] : null);
+  const posts = findPosts();
+  const article = posts.find((post) => postId(post) === id) ?? findBarePost() ?? (posts.length === 1 ? posts[0] : null);
   return { id, article };
 }
 
 async function openMenu(button: HTMLElement, article: HTMLElement, fallbackId: string): Promise<void> {
-  const id = tweetIdFromArticle(article) ?? fallbackId;
+  // X can reuse an element for another post; an Article on a full-screen page has no link to itself.
+  const id = (article.tagName === 'ARTICLE' ? postId(article) : extractStatusId(location.pathname)) ?? fallbackId;
   let prefs;
   try { prefs = await getPagePreferences(); } catch {
     const text = pageText(document.documentElement.lang.startsWith('zh') ? 'zh' : 'en');
     new Toast(text, { kind: 'error', message: text.reloaded });
     return;
   }
+  const text = pageText(prefs.lang);
   toggleMenu(button, {
-    text: pageText(prefs.lang),
+    text,
     formats: prefs.formats,
     threadLength: threadLength(id),
+    preview: (wholeThread) => {
+      const doc = resolveDocument(id, article, wholeThread);
+      return doc && previewOf(doc);
+    },
+    picture: ({ picture }) => shownPicture(article, picture),
     onSelect: (action, wholeThread) => {
       if (action === 'settings') openSettings();
       else void runExport(action, { id, article, wholeThread });
@@ -82,12 +64,10 @@ async function openMenu(button: HTMLElement, article: HTMLElement, fallbackId: s
   });
 }
 
-function injectButton(article: HTMLElement, label: string): void {
-  if (article.querySelector(`.${BTN_CLASS}`)) return;
-  const id = tweetIdFromArticle(article);
+function injectButton(article: HTMLElement, id: string | null, label: string): void {
   if (!id) return;
-  const group = pickActionBar(article);
-  if (!group) return;
+  const group = actionBar(article);
+  if (!group || group.querySelector(`.${BTN_CLASS}`)) return;
 
   const btn = document.createElement('button');
   btn.className = BTN_CLASS;
@@ -97,27 +77,22 @@ function injectButton(article: HTMLElement, label: string): void {
   btn.setAttribute('aria-label', label);
   btn.setAttribute('aria-haspopup', 'menu');
   btn.setAttribute('aria-expanded', 'false');
-  const nativeShare = findNativeShare(group);
+  const nativeShare = shareButton(group);
   const shareRect = nativeShare?.getBoundingClientRect();
   const nativeIconRect = nativeShare?.querySelector('svg')?.getBoundingClientRect();
   const controlSize = shareRect && shareRect.width >= 28 && shareRect.width <= 48 ? `${shareRect.width}px` : '34px';
   const iconSize = nativeIconRect && nativeIconRect.width >= 16 && nativeIconRect.width <= 24 ? `${nativeIconRect.width}px` : '20px';
-  // Read on demand: X can switch theme without reloading. Ask the icon, since X may set the colour inside the button.
-  const idleColor = () => (nativeShare?.isConnected ? getComputedStyle(nativeShare.querySelector('svg') ?? nativeShare).color : 'rgb(83,100,113)');
-  Object.assign(btn.style, {
-    display: 'grid', placeItems: 'center', flex: `0 0 ${controlSize}`, width: controlSize, minWidth: controlSize, height: controlSize,
-    alignSelf: 'center', margin: '0', padding: '0', cursor: 'pointer', border: '1px solid transparent', borderRadius: '999px',
-    background: 'transparent', color: idleColor(),
-    lineHeight: '0', outline: 'none', transition: 'color 120ms ease, background 120ms ease, border-color 120ms ease',
-  } as CSSStyleDeclaration);
+  Object.assign(btn.style, { flex: `0 0 ${controlSize}`, width: controlSize, minWidth: controlSize, height: controlSize });
   const svg = btn.querySelector<SVGElement>('svg')!;
-  Object.assign(svg.style, { width: iconSize, height: iconSize, display: 'block' });
-  btn.addEventListener('mouseenter', () => { btn.style.color = 'rgb(29,155,240)'; btn.style.background = 'rgba(29,155,240,.1)'; });
-  btn.addEventListener('mouseleave', () => { btn.style.color = idleColor(); btn.style.background = 'transparent'; });
-  btn.addEventListener('focus', () => { btn.style.borderColor = 'rgba(29,155,240,.55)'; btn.style.boxShadow = '0 0 0 2px rgba(29,155,240,.16)'; });
-  btn.addEventListener('blur', () => { btn.style.borderColor = 'transparent'; btn.style.boxShadow = 'none'; });
+  Object.assign(svg.style, { width: iconSize, height: iconSize });
+  // Ask X's icon, since X may set the colour inside its button. Ask again now and then: the theme can change without a reload.
+  const matchShare = () => { btn.style.color = nativeShare?.isConnected ? getComputedStyle(nativeShare.querySelector('svg') ?? nativeShare).color : 'rgb(83,100,113)'; };
+  matchShare();
+  btn.addEventListener('pointerleave', matchShare);
   btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); void openMenu(btn, article, id); });
-  group.appendChild(btn);
+  // The newer client keeps Bookmark and Share together at the end of the row; join them there.
+  if (nativeShare?.matches('[data-engagement-action]')) nativeShare.after(btn);
+  else group.appendChild(btn);
   const alignWithShare = () => {
     btn.style.transform = 'none';
     const targetRect = (nativeShare?.querySelector('svg') ?? nativeShare)?.getBoundingClientRect();
@@ -137,14 +112,17 @@ function injectButton(article: HTMLElement, label: string): void {
 export function mountExportButtons(): () => void {
   let label = '';
   let stopped = false;
-  const removeAll = () => document.querySelectorAll(`.${BTN_CLASS}`).forEach((button) => button.remove());
+  const removeAll = () => document.querySelectorAll(`.${BTN_CLASS},style[data-xstash]`).forEach((el) => el.remove());
   const scan = () => {
     if (stopped || !label) return;
     if (!isDetailPath(location.pathname)) { closeMenu(); removeAll(); return; }
     const scope = isMediaViewerPath(location.pathname)
       ? document.querySelector('[role="dialog"]') ?? document
       : document;
-    scope.querySelectorAll<HTMLElement>(POST_SELECTOR).forEach((post) => injectButton(post, label));
+    addStyles();
+    for (const post of findPosts(scope)) injectButton(post, postId(post), label);
+    const bare = findBarePost();
+    if (bare) injectButton(bare, extractStatusId(location.pathname), label);
   };
 
   void getPagePreferences().then(({ lang }) => { label = pageText(lang).buttonLabel; scan(); }).catch(() => {});

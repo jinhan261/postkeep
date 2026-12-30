@@ -1,35 +1,36 @@
-import { describe, expect, it } from 'vitest';
-import { pickActionBar } from './button';
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-function actionBar({ top = 0, insideReadView = false, shareTestId = true } = {}): HTMLElement {
-  const unlabelledShare = { getAttribute: () => null };
-  return {
-    querySelector: (selector: string) => selector === '[data-testid="share"]'
-      ? shareTestId ? ({}) : null
-      : ({}),
-    querySelectorAll: (selector: string) => selector === 'button' ? [unlabelledShare] : [],
-    getBoundingClientRect: () => ({ top }),
-    closest: () => insideReadView ? ({}) : null,
-  } as unknown as HTMLElement;
-}
+vi.mock('../settings', () => ({ getPagePreferences: async () => ({ lang: 'en', formats: ['markdown'] }) }));
+vi.mock('../export', () => ({ openSettings: vi.fn(), runExport: vi.fn() }));
+const { mountExportButtons, pagePost } = await import('./button');
 
-describe('pickActionBar', () => {
-  it('prefers the visible Article action bar over a distant duplicate', () => {
-    const visible = actionBar({ top: 100, insideReadView: true });
-    const hiddenDuplicate = actionBar({ top: 9000 });
-    const article = {
-      querySelectorAll: () => [hiddenDuplicate, visible],
-    } as unknown as HTMLElement;
+const post = (handle: string, id: string, inner = '') => `<article><span dir="ltr">@${handle}</span>${inner}<a href="/${handle}/status/${id}">Dec 25</a>
+  <div role="group"><div data-engagement-action="reply"><button></button></div><div class="end"><button data-engagement-action="bookmark"></button><button data-engagement-action="share"></button></div></div></article>`;
+const quote = `<div data-slot="embedded-tweet-frame"><a href="/bob/status/2"></a>${post('bob', '2')}</div>`;
+const buttons = () => [...document.querySelectorAll('.xstash-export-btn')];
+const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-    expect(pickActionBar(article)).toBe(visible);
+describe('export buttons in the newer client', () => {
+  let unmount = () => {};
+  afterEach(() => { unmount(); document.body.innerHTML = ''; });
+
+  it('sit right after Share, once per post, and not on quoted posts', async () => {
+    window.history.pushState({}, '', '/amy/status/1');
+    document.body.innerHTML = post('amy', '1', quote) + post('zoe', '3');
+    unmount = mountExportButtons();
+    await settle();
+    document.body.append('x'); // a later change on the page must not add more
+    await settle();
+    expect(buttons()).toHaveLength(2);
+    for (const button of buttons()) expect(button.previousElementSibling!.getAttribute('data-engagement-action')).toBe('share');
+    expect(pagePost()).toMatchObject({ id: '1', article: document.querySelector('article') });
   });
-
-  it('accepts X action bars whose Share button no longer has a data-testid', () => {
-    const currentXBar = actionBar({ top: 100, shareTestId: false });
-    const article = {
-      querySelectorAll: () => [currentXBar],
-    } as unknown as HTMLElement;
-
-    expect(pickActionBar(article)).toBe(currentXBar);
+  it('stay off timelines', async () => {
+    window.history.pushState({}, '', '/home');
+    document.body.innerHTML = post('amy', '1');
+    unmount = mountExportButtons();
+    await settle();
+    expect(buttons()).toHaveLength(0);
   });
 });

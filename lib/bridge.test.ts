@@ -6,6 +6,7 @@ describe('WANTED', () => {
     expect(WANTED.test('https://x.com/i/api/graphql/abc123/TweetResultByRestId?variables=...')).toBe(true);
     expect(WANTED.test('https://x.com/i/api/graphql/def456/TweetDetail?variables=...')).toBe(true);
     expect(WANTED.test('https://x.com/i/api/graphql/x/HomeTimeline')).toBe(false);
+    expect(WANTED.test('https://api.x.com/graphql/x/ArticleByTweetId?variables=...')).toBe(true);
   });
 });
 

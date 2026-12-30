@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchImage, fetchImages, timeLimit } from './net';
+import { fetchImage, fetchImages, fetchVideo, timeLimit } from './net';
 
 const URL_ORIG = 'https://pbs.twimg.com/media/A?format=jpg&name=orig';
 const reply = (status: number, type = 'image/jpeg') => new Response(status === 200 ? 'img' : '', { status, headers: { 'content-type': type } });
@@ -63,6 +63,78 @@ describe('fetchImage', () => {
     expect(await run(fetchMock)).toBeNull();
     fetchMock.mockClear();
     expect(await run(fetchMock, 'https://example.com/a.jpg')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchVideo', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const HIGH = 'https://video.twimg.com/high.mp4';
+  const LOW = 'https://video.twimg.com/low.mp4';
+  const video = (text: string, size = text.length) => new Response(text, { headers: { 'content-type': 'video/mp4', 'content-length': String(size) } });
+  const run = async (fetchMock: ReturnType<typeof vi.fn>, options: Partial<Parameters<typeof fetchVideo>[1]> = {}, variants = [HIGH, LOW]) => {
+    vi.stubGlobal('fetch', fetchMock);
+    const result = fetchVideo(variants, { maxBytes: 100, ...options });
+    await vi.runAllTimersAsync();
+    return (await result)?.text();
+  };
+  const asked = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map(([url]) => url);
+
+  it('takes the best quality and reports how much has arrived', async () => {
+    const fetchMock = vi.fn(async () => video('best'));
+    const onProgress = vi.fn();
+    expect(await run(fetchMock, { onProgress })).toBe('best');
+    expect(asked(fetchMock)).toEqual([HIGH]);
+    expect(onProgress).toHaveBeenLastCalledWith(4, 4);
+  });
+  it('takes a lower quality when the best is too large or missing, and nothing when none fits', async () => {
+    const tooLarge = vi.fn(async (url: string) => (url === HIGH ? video('x', 5000) : video('small')));
+    expect(await run(tooLarge)).toBe('small');
+    // The size is not always announced.
+    expect(await run(vi.fn(async (url: string) => (url === HIGH ? new Response('y'.repeat(200)) : video('small'))))).toBe('small');
+    expect(await run(vi.fn(async (url: string) => (url === HIGH ? new Response('', { status: 404 }) : video('small'))))).toBe('small');
+    expect(await run(vi.fn(async () => video('x', 5000)))).toBeUndefined();
+  });
+  it('takes a lower quality when the best would not arrive in time', async () => {
+    // One byte per second.
+    const slow = (size: number) => new Response(new ReadableStream({
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        controller.enqueue(new Uint8Array(1));
+        if ((size -= 1) === 0) controller.close();
+      },
+    }), { headers: { 'content-length': String(size) } });
+    const fetchMock = vi.fn(async (url: string) => slow(url === HIGH ? 90 : 20));
+    expect(await run(fetchMock, { deadline: Date.now() + 60_000 })).toHaveLength(20);
+    expect(asked(fetchMock)).toEqual([HIGH, LOW]);
+    expect(await run(fetchMock, { deadline: Date.now() + 600_000 })).toHaveLength(90);
+    expect(await run(fetchMock, { deadline: Date.now() + 5000 }, [LOW])).toHaveLength(20);
+  });
+  it('starts again after a failure or an incomplete file, but not for ever', async () => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(video('par', 7)).mockResolvedValueOnce(video('whole'));
+    expect(await run(fetchMock)).toBe('whole');
+    expect(asked(fetchMock)).toEqual([HIGH, HIGH, HIGH]);
+    const failing = vi.fn(async () => { throw new TypeError('network'); });
+    expect(await run(failing)).toBeUndefined();
+    expect(failing).toHaveBeenCalledTimes(3);
+  });
+  it('gives up on a connection that stalls', async () => {
+    const stalled = vi.fn((_url: string, { signal }: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('a'));
+        signal!.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')));
+      },
+    }))));
+    expect(await run(stalled)).toBeUndefined();
+    expect(stalled).toHaveBeenCalledTimes(3);
+  });
+  it('stops when the job is cancelled, and asks no other host', async () => {
+    const job = new AbortController();
+    job.abort();
+    const fetchMock = vi.fn(async () => video('x'));
+    expect(await run(fetchMock, { signal: job.signal })).toBeUndefined();
+    expect(await run(fetchMock, {}, ['https://example.com/a.mp4', 'https://video.twimg.com.example.com/a.mp4'])).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

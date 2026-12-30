@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { BackgroundRequest, BundleResult, OffscreenRequest, ProgressMessage } from '@/lib/messages';
-import { fetchImage, timeLimit, MEDIA_TIME_LIMIT } from '@/lib/net';
+import { fetchImage, fetchVideo, timeLimit, MEDIA_TIME_LIMIT } from '@/lib/net';
 import { buildMarkdownBundle } from '@/lib/zip';
 
 // Hidden page that builds download files. Working with Blobs here avoids passing large
@@ -33,20 +33,20 @@ async function bundle(request: Extract<OffscreenRequest, { type: 'xstash:offscre
   jobs.set(jobId, job);
   clearTimeout(closing);
   try {
-    const { blob, filename, total, missing } = await buildMarkdownBundle(request.doc, fetchImage, {
+    const { blob, ...result } = await buildMarkdownBundle(request.doc, fetchImage, fetchVideo, {
       baseName: request.baseName,
       lang: request.lang,
       frontmatter: request.frontmatter,
       signal: limit.signal,
-      onProgress: (done, count) => {
-        const progress: ProgressMessage = { type: 'xstash:progress', jobId, done, total: count };
-        void browser.runtime.sendMessage(progress).catch(() => {});
+      deadline: Date.now() + MEDIA_TIME_LIMIT,
+      onProgress: (progress) => {
+        void browser.runtime.sendMessage({ type: 'xstash:progress', jobId, ...progress } satisfies ProgressMessage).catch(() => {});
       },
     });
     if (job.signal.aborted) return { cancelled: true };
     const url = URL.createObjectURL(blob);
     files.set(url, setTimeout(() => release(url), KEEP_FILE));
-    return { url, filename, total, missing };
+    return { url, ...result };
   } finally {
     limit.release();
     jobs.delete(jobId);

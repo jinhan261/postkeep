@@ -1,10 +1,10 @@
 import { browser } from 'wxt/browser';
 import { isTrustedNetTapMessage } from '@/lib/bridge';
 import { clearCollected, ingest } from '@/lib/collector';
-import { handleProgress, markdownFor, runExport } from '@/lib/export';
+import { handleProgress, runExport } from '@/lib/export';
 import { extractStatusId } from '@/lib/ids';
 import type { PageInfoReply, PageRequest, ProgressMessage } from '@/lib/messages';
-import { docLabel } from '@/lib/naming';
+import { previewOf } from '@/lib/preview';
 import { resolveDocument, threadLength } from '@/lib/resolve';
 import { getPagePreferences, hasPrivacyConsent, onPrivacyConsentChange } from '@/lib/settings';
 import { mountExportButtons, pagePost } from '@/lib/ui/button';
@@ -12,7 +12,7 @@ import { mountExportButtons, pagePost } from '@/lib/ui/button';
 export default defineContentScript({
   matches: ['*://x.com/*', '*://twitter.com/*'],
   // document_start so the MAIN-world fetch tap is installed BEFORE X issues its
-  // (often very early) TweetResultByRestId/TweetDetail requests. At document_idle
+  // (often very early) post requests (`WANTED` in lib/bridge.ts). At document_idle
   // X has frequently already fetched & cached an Article, so the tap missed it.
   runAt: 'document_start',
   async main() {
@@ -49,14 +49,10 @@ export default defineContentScript({
       const post = active ? pagePost() : null;
       if (!post) return null;
       if (request.type === 'xstash:page-info') {
-        const doc = resolveDocument(post.id, post.article);
-        return (doc ? {
-          title: docLabel(doc), handle: doc.meta.author.handle, kind: doc.kind, threadLength: threadLength(post.id),
-        } : { loading: true }) satisfies PageInfoReply;
+        const doc = resolveDocument(post.id, post.article, request.thread);
+        return (doc ? { preview: previewOf(doc), kind: doc.kind, threadLength: threadLength(post.id) } : { loading: true }) satisfies PageInfoReply;
       }
-      const target = { ...post, wholeThread: request.thread };
-      if (request.type === 'xstash:page-markdown') return markdownFor(target, await getPagePreferences());
-      void runExport(request.action, target);
+      void runExport(request.action, { ...post, wholeThread: request.thread });
       return true;
     };
     browser.runtime.onMessage.addListener((message: PageRequest | ProgressMessage, _sender, sendResponse) => {

@@ -133,9 +133,13 @@ export function parseTweetPayload(payload: any, id: string): Document | null {
   if (card) blocks.push(card.block);
   if (quoted) blocks.push(quoted);
 
+  // Some responses carry only part of a post, such as the opening of a long one.
+  const longText = r.note_tweet?.note_tweet_results?.result?.text;
+  const truncated = !longText && (legacy.full_text == null || (!!r.note_tweet && r.note_tweet.is_expandable !== false));
   return {
     kind: 'tweet',
     meta: { id: r.rest_id, url: statusUrl(author.handle, r.rest_id), author, createdAt: createdAtFrom(r), stats: parseStats(r) },
     blocks,
+    ...(truncated ? { truncated } : {}),
   };
 }

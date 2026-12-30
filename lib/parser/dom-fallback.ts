@@ -1,29 +1,17 @@
 import type { Document, Block, Inline } from '../model';
 import { toOriginalImageUrl, gifMp4FromThumb } from '../images';
+import { isNewMarkup } from '../x-page';
+import { parseNewPage } from './dom-new';
+import { mediaBlocks, parseStatsLabel, postTextRuns, unsupported } from './dom-shared';
 import { splitParagraphs } from './richtext';
 import { statusUrl } from './shared';
 
 /**
  * DOM fallback: build a Document from the RENDERED page when the network tap captured
  * nothing usable (X serves already-viewed content from local cache with 0 network
- * requests). Lossy + coupled to X's current markup — the captured-JSON path is preferred.
+ * requests). Lossy + coupled to X's markup — the captured-JSON path is preferred. This file reads
+ * X's older web client; `dom-new.ts` reads the one that replaces it.
  */
-
-/** Parse X's action-bar aria-label ("168 回复、1169 次转帖、4571 喜欢、5941 书签、989087 次观看"). */
-export function parseStatsLabel(label: string): { likes?: number; retweets?: number; replies?: number; bookmarks?: number; views?: number } {
-  const pick = (re: RegExp) => {
-    const m = (label || '').match(re);
-    return m ? Number(m[1].replace(/[,，]/g, '')) : undefined;
-  };
-  // `[\s次条]*` skips the interstitial in zh like "1169 次转帖" / "989087 次观看".
-  return {
-    replies: pick(/([\d,，]+)[\s次条]*(?:回复|repl)/i),
-    retweets: pick(/([\d,，]+)[\s次条]*(?:转帖|转推|repost|retweet)/i),
-    likes: pick(/([\d,，]+)[\s次条]*(?:喜欢|like)/i),
-    bookmarks: pick(/([\d,，]+)[\s次条]*(?:书签|bookmark)/i),
-    views: pick(/([\d,，]+)[\s次条]*(?:观看|view)/i),
-  };
-}
 
 function parseStats(article: HTMLElement) {
   const g = [...article.querySelectorAll<HTMLElement>('div[role="group"]')]
@@ -41,18 +29,6 @@ function parseAuthor(article: HTMLElement, fallbackHandle: string) {
 }
 
 const sig = (o: Inline) => `${o.bold}|${o.italic}|${o.link ?? ''}`;
-
-const unsupported = (label: string): Block => ({ type: 'unsupported', label });
-
-/**
- * An image, GIF or video from its still. The page only reveals a playable address for GIFs, so a
- * video keeps its still and says that the video itself is missing.
- */
-function mediaBlocks(still: string): Block[] {
-  const videoUrl = gifMp4FromThumb(still);
-  const image: Block = { type: 'image', media: { remoteUrl: toOriginalImageUrl(still), videoUrl } };
-  return /\/(?:amplify_video|ext_tw_video)_thumb\//.test(still) ? [image, unsupported('video')] : [image];
-}
 
 /** A link preview can be rebuilt from the page; a poll or any other card is marked instead of vanishing. */
 function cardBlock(card: HTMLElement): Block {
@@ -86,36 +62,6 @@ function inlineRuns(container: HTMLElement): Inline[] {
   }
   const text = (container.innerText || container.textContent || '').trim();
   return text ? [{ content: text }] : [];
-}
-
-/** X shortens link text visually but keeps the full address in hidden spans. */
-function linkFrom(a: HTMLAnchorElement): Inline {
-  const label = (a.textContent ?? '').replace(/…$/, '');
-  if (/^https?:\/\//.test(label)) return { content: label.replace(/^https?:\/\/(www\.)?/, ''), link: label };
-  return /^[@#$]/.test(label) ? { content: label } : { content: label, link: a.href };
-}
-
-/** Post text mixes text nodes, links and emoji images; innerText alone loses the last two. */
-export function postTextRuns(container: HTMLElement): Inline[] {
-  const runs: Inline[] = [];
-  const add = (run: Inline) => {
-    if (!run.content) return;
-    const last = runs[runs.length - 1];
-    if (last && last.link === run.link) last.content += run.content;
-    else runs.push(run);
-  };
-  (function walk(node: Node) {
-    for (const child of node.childNodes) {
-      if (child.nodeType === 3) { add({ content: child.textContent ?? '' }); continue; }
-      if (child.nodeType !== 1) continue;
-      const el = child as HTMLElement;
-      if (el.tagName === 'A') add(linkFrom(el as HTMLAnchorElement));
-      else if (el.tagName === 'IMG') add({ content: (el as HTMLImageElement).alt });
-      else if (el.tagName === 'BR') add({ content: '\n' });
-      else walk(el);
-    }
-  })(container);
-  return runs;
 }
 
 export function isArticleCodeBlock(tagName: string, className: string, hasPreDescendant: boolean): boolean {
@@ -173,6 +119,7 @@ function articleBlocks(rv: HTMLElement): Block[] {
  */
 export function parseDomFallback(article: HTMLElement, id: string, isPagePost = true): Document | null {
   if (!article) return null;
+  if (isNewMarkup(article)) return parseNewPage(article, id);
   const time = article.querySelector('time')?.getAttribute('datetime');
   const createdAt = time && !Number.isNaN(Date.parse(time))
     ? new Date(time).toISOString()

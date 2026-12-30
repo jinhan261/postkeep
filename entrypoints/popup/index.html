@@ -8,117 +8,130 @@
     <title>XStash</title>
   </head>
   <body>
-    <header class="brand">
-      <img src="/icon/96.png" alt="" width="28" height="28" />
-      <h1>XStash</h1>
-      <div class="language" role="group" aria-label="Language / 语言">
-        <button type="button" data-language="zh" aria-label="中文">中</button>
-        <button type="button" data-language="en" aria-label="English">EN</button>
-      </div>
-      <button type="button" class="icon-button" id="openSettings" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    <header>
+      <img id="logo" src="/icon/96.png" alt="" width="24" height="24" />
+      <button type="button" class="icon-button" id="closeSettings" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>
       </button>
+      <h1 id="heading">XStash</h1>
+      <div class="language" id="language" role="group" aria-label="Language / 语言">
+        <button type="button" data-language="zh" lang="zh-CN">中文</button>
+        <button type="button" data-language="en" lang="en">English</button>
+      </div>
+      <button type="button" class="icon-button" id="openSettings" hidden></button>
     </header>
 
-    <!-- First run: choose formats, read the disclosure, agree. -->
+    <!-- First run: see where the button is, read the disclosure, agree. -->
     <main id="welcome" hidden>
-      <h2 data-i18n="welcomeTitle"></h2>
-      <p class="lead" data-i18n="welcomeLead"></p>
-      <fieldset class="choices">
-        <legend data-i18n="formatsTitle"></legend>
-        <label class="row"><input type="checkbox" name="welcomeFormat" value="markdown" checked /><span><b>Markdown</b><small data-i18n="markdownShort"></small></span></label>
-        <label class="row"><input type="checkbox" name="welcomeFormat" value="pdf" checked /><span><b>PDF</b><small data-i18n="pdfShort"></small></span></label>
-      </fieldset>
-      <p class="hint" data-i18n="notionLater"></p>
-      <section class="privacy">
-        <h3 data-i18n="privacyTitle"></h3>
-        <p data-i18n="privacyCopy"></p>
-        <p class="consent" data-i18n="consent"></p>
+      <section class="sheet marked">
+        <h2 data-i18n="welcomeTitle"></h2>
+        <div class="where"></div>
+        <p data-i18n="welcomeLead"></p>
       </section>
+      <h3 data-i18n="privacyTitle"></h3>
+      <ul class="points"></ul>
+      <p class="consent" data-i18n="consent"></p>
       <p class="feedback error" id="welcomeError" role="alert" hidden></p>
       <button type="button" class="primary" id="enable" data-i18n="enable"></button>
     </main>
 
-    <!-- Everyday use: export the post in the current tab. -->
+    <!-- Everyday use: save the post in the current tab. -->
     <main id="export" hidden>
-      <section class="post" id="post" hidden>
-        <p class="post-title" id="postTitle"></p>
-        <p class="post-meta" id="postMeta"></p>
-        <label class="row thread" id="threadRow" hidden><input type="checkbox" id="thread" checked /><span><b id="threadLabel"></b><small data-i18n="threadHint"></small></span></label>
-        <div class="actions">
-          <button type="button" class="primary" id="copy" data-i18n="copy"></button>
-          <button type="button" data-export="markdown" data-i18n="downloadMarkdown"></button>
-          <button type="button" data-export="pdf" data-i18n="savePdf"></button>
-          <button type="button" data-export="notion" data-i18n="saveNotion"></button>
+      <section id="post" hidden>
+        <article class="sheet post" id="sheet">
+          <p class="author"><b id="postName"></b> <span id="postHandle"></span></p>
+          <h2 id="postTitle"></h2>
+          <p id="postText"></p>
+        </article>
+        <p class="contents" id="contents" role="status"></p>
+        <label class="row" id="threadRow" hidden><span><b id="threadLabel"></b><small data-i18n="threadHint"></small></span><input type="checkbox" class="switch" id="thread" checked /></label>
+        <div class="tiles">
+          <button data-export="markdown"></button>
+          <button data-export="pdf"></button>
+          <button data-export="notion"></button>
         </div>
       </section>
-      <section class="empty" id="empty" hidden>
-        <h2 id="emptyTitle"></h2>
-        <p id="emptyText"></p>
+      <section id="empty" hidden>
+        <div class="sheet">
+          <h2 id="emptyTitle"></h2>
+          <div class="where" id="emptyWhere"></div>
+          <p id="emptyText"></p>
+        </div>
         <div class="actions" id="emptyActions"></div>
       </section>
       <p class="feedback" id="exportFeedback" role="status" aria-live="polite" hidden></p>
     </main>
 
     <main id="settings" hidden>
-      <div class="view-title">
-        <button type="button" class="icon-button" id="closeSettings">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
-        </button>
-        <h2 data-i18n="settings"></h2>
-        <span class="saved" id="saved" role="status" aria-live="polite"></span>
-      </div>
-
+      <p class="feedback error" id="saveError" role="alert" hidden></p>
       <fieldset>
         <legend data-i18n="formatsTitle"></legend>
-        <label class="row"><input type="checkbox" name="format" value="markdown" /><span><b>Markdown</b><small data-i18n="markdownDesc"></small></span></label>
-        <label class="row"><input type="checkbox" name="format" value="pdf" /><span><b>PDF</b><small data-i18n="pdfDesc"></small></span></label>
-        <label class="row"><input type="checkbox" name="format" value="notion" id="notionToggle" /><span><b>Notion</b><small id="notionState"></small></span></label>
+        <div class="group">
+          <label class="row"><b>Markdown</b><input type="checkbox" class="switch" name="format" value="markdown" /></label>
+          <label class="row"><b>PDF</b><input type="checkbox" class="switch" name="format" value="pdf" /></label>
+          <label class="row"><b>Notion</b><small id="notionState"></small><input type="checkbox" class="switch" name="format" value="notion" id="notionToggle" /></label>
 
-        <form id="notionForm" class="nested" novalidate hidden>
-          <label for="token" data-i18n="token"></label>
-          <input id="token" type="password" placeholder="ntn_..." autocomplete="off" spellcheck="false" aria-describedby="tokenHint" />
-          <small id="tokenHint" data-i18n="tokenHint"></small>
-          <label for="parent" data-i18n="parent"></label>
-          <input id="parent" type="text" placeholder="https://www.notion.so/..." autocomplete="off" spellcheck="false" />
-          <details>
-            <summary data-i18n="guideTitle"></summary>
-            <ol>
-              <li><span data-i18n="guide1"></span> <a href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer">notion.so/my-integrations</a></li>
-              <li data-i18n="guide2"></li>
-              <li data-i18n="guide3"></li>
+          <!-- Not connected: three steps, in the order and the words of Notion's own pages. -->
+          <form id="notionForm" novalidate hidden>
+            <ol class="steps">
+              <li>
+                <b data-i18n="step1"></b><small data-i18n="step1Text"></small>
+                <a class="button notion-link" href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer" data-i18n="openNotion"></a>
+              </li>
+              <li><b data-i18n="step2"></b><small data-i18n="step2Text"></small></li>
+              <li>
+                <label for="token" data-i18n="step3"></label><small id="tokenHint" data-i18n="step3Text"></small>
+                <input id="token" type="password" placeholder="ntn_..." autocomplete="off" spellcheck="false" aria-describedby="tokenHint" />
+              </li>
             </ol>
-          </details>
-          <button type="submit" class="primary" id="connect" data-i18n="connect"></button>
-        </form>
-        <div id="notionConnected" class="nested buttons" hidden>
-          <button type="button" id="check" data-i18n="check"></button>
-          <button type="button" id="change" data-i18n="change"></button>
-          <button type="button" class="danger" id="disconnect" data-i18n="disconnect"></button>
+            <button type="submit" class="primary" id="connect" data-i18n="connect"></button>
+          </form>
+          <!-- The token works: choose where posts go, when XStash cannot tell by itself. -->
+          <form id="notionPlace" novalidate hidden>
+            <div id="placeHelp">
+              <b data-i18n="placeMissing"></b><small data-i18n="placeHelp"></small>
+              <a class="button notion-link" href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer" data-i18n="openNotion"></a>
+            </div>
+            <div id="placeList"><label for="place" data-i18n="placeTitle"></label><select id="place"></select></div>
+            <div id="placeLink"><label for="link" id="linkLabel"></label><input id="link" type="text" placeholder="https://app.notion.com/..." autocomplete="off" spellcheck="false" /></div>
+            <button type="submit" class="primary" id="usePlace"></button>
+            <button type="button" id="cancelPlace"></button>
+          </form>
+          <div id="notionConnected" class="buttons" hidden>
+            <button type="button" id="check" data-i18n="check"></button>
+            <button type="button" id="change" data-i18n="change"></button>
+            <button type="button" class="danger" id="disconnect" data-i18n="disconnect"></button>
+          </div>
+          <p class="feedback" id="notionFeedback" role="status" aria-live="polite" hidden></p>
         </div>
-        <p class="feedback nested" id="notionFeedback" role="status" aria-live="polite" hidden></p>
       </fieldset>
 
       <fieldset>
         <legend data-i18n="filesTitle"></legend>
-        <label class="field" for="filenameStyle"><span data-i18n="filename"></span>
-          <select id="filenameStyle">
-            <option value="title" data-i18n="nameTitle"></option>
-            <option value="date-title" data-i18n="nameDateTitle"></option>
-            <option value="author-title" data-i18n="nameAuthorTitle"></option>
-            <option value="date-author-title" data-i18n="nameDateAuthorTitle"></option>
-          </select>
-        </label>
-        <label class="row"><input type="checkbox" id="frontmatter" /><span><b data-i18n="frontmatter"></b><small data-i18n="frontmatterDesc"></small></span></label>
+        <div class="group">
+          <label class="row" for="filenameStyle"><b data-i18n="filename"></b>
+            <select id="filenameStyle">
+              <option value="title" data-i18n="nameTitle"></option>
+              <option value="date-title" data-i18n="nameDateTitle"></option>
+              <option value="author-title" data-i18n="nameAuthorTitle"></option>
+              <option value="date-author-title" data-i18n="nameDateAuthorTitle"></option>
+            </select>
+          </label>
+          <label class="row"><span><b data-i18n="frontmatter"></b><small data-i18n="frontmatterDesc"></small></span><input type="checkbox" class="switch" id="frontmatter" /></label>
+        </div>
       </fieldset>
 
-      <fieldset>
-        <legend data-i18n="privacyLegend"></legend>
-        <p class="privacy-text" data-i18n="privacyCopy"></p>
-        <button type="button" class="danger" id="revoke" data-i18n="revoke"></button>
-        <small class="hint" data-i18n="revokeHint"></small>
-      </fieldset>
-      <p class="hint" data-i18n="disclaimer"></p>
+      <section>
+        <h3 data-i18n="privacyLegend"></h3>
+        <div class="group"><ul class="points"></ul></div>
+        <p class="fine" data-i18n="disclaimer"></p>
+      </section>
+
+      <section>
+        <h3 data-i18n="revokeTitle"></h3>
+        <p class="fine" data-i18n="revokeHint"></p>
+        <button type="button" class="danger wide" id="revoke" data-i18n="revoke"></button>
+      </section>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

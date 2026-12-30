@@ -85,6 +85,11 @@ export function renderMarkdown(doc: Document, { lang = 'zh', frontmatter = false
 
   const image = (media: MediaRef): string => {
     const alt = linkLabel((media.alt ?? '').replace(/\s+/g, ' '));
+    if (media.localVideoPath) {
+      // Obsidian plays a video embedded like an image; the link opens it from every other app.
+      const video = encodeURI(media.localVideoPath);
+      return `![${alt || text.video}](${video})\n\n[▶ ${text.video}](${video})`;
+    }
     const img = `![${alt}](${media.localPath ? encodeURI(media.localPath) : media.remoteUrl})`;
     return media.videoUrl ? `${img}\n\n[▶ ${text.video}](${media.videoUrl})` : img;
   };

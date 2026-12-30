@@ -1,7 +1,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { downloadMarkdown } from '@/lib/download';
 import { createPdfJob } from '@/lib/pdf-job';
-import { runNotionExport, validateNotionConnection } from '@/lib/notion/client';
+import { findNotionTargets, runNotionExport, validateNotionConnection } from '@/lib/notion/client';
 import type { BackgroundRequest, ProgressMessage } from '@/lib/messages';
 import { needsNewConsent, restrictLocalSettingsAccess } from '@/lib/settings';
 
@@ -43,11 +43,15 @@ function handle(request: BackgroundRequest, sender: Sender): Promise<unknown> | 
         signal,
         onProgress: (done, total) => relayProgress({ type: 'xstash:progress', jobId: request.jobId, done, total }),
       }));
+    case 'xstash:notion-targets':
+      return findNotionTargets(request.token, request.link);
     case 'xstash:notion-validate':
-      return validateNotionConnection(request.token, request.parentPageId);
+      return validateNotionConnection(request.token, request);
     case 'xstash:cancel':
       jobs.get(request.jobId)?.controller.abort();
       return Promise.resolve({ ok: true });
+    case 'xstash:show-download':
+      return Promise.resolve({ ok: (browser.downloads.show(request.id), true) });
     case 'xstash:open-settings':
       return openTab('/popup.html?view=settings', sender);
     default:

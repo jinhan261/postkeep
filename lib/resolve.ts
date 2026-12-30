@@ -16,18 +16,20 @@ function fromCapture(id: string): Document | null {
 }
 
 /**
- * Resolve a Document for one post: prefer the captured response; fall back to the rendered
- * page when X served the post from its own cache and the capture is missing or a stub.
+ * Resolve a Document for one post: prefer the captured response; fall back to the rendered page
+ * when X served the post from its own cache and the capture is missing or a stub. A post without
+ * any content was not read: return null, so that the user hears about it instead of getting an empty file.
  */
 function resolvePost(id: string, article: HTMLElement | null): Document | null {
   const captured = fromCapture(id);
-  if (captured?.meta.author.handle && captured.blocks.length) return captured;
-  const isPagePost = extractStatusId(location.pathname) === id;
-  const dom = article && parseDomFallback(article, id, isPagePost);
-  if (dom?.blocks.length) return dom;
+  const usable = !!captured?.meta.author.handle && captured.blocks.length > 0;
+  if (usable && !captured!.truncated) return captured;
+  const dom = article && parseDomFallback(article, id, extractStatusId(location.pathname) === id);
+  if (dom?.blocks.length && !(usable && dom.truncated)) return dom;
+  if (usable) return captured;
   // An Article preview has a title but no body: usable, but the reader must be told.
-  if (captured?.meta.author.handle) return captured.title ? { ...captured, truncated: true } : captured;
-  return dom?.title ? { ...dom, truncated: true } : null;
+  const preview = captured?.meta.author.handle && captured.title ? captured : dom;
+  return preview?.title ? { ...preview, truncated: true } : null;
 }
 
 /** How many posts of the author's own thread around `id` are available. 1 means no thread. */

@@ -16,7 +16,7 @@ export interface Settings {
 }
 
 export const PRIVACY_CONSENT_VERSION = 1;
-const ALL_EXPORT_FORMATS: ExportFormat[] = ['markdown', 'pdf', 'notion'];
+export const ALL_EXPORT_FORMATS: ExportFormat[] = ['markdown', 'pdf', 'notion'];
 const SYNC_KEYS: (keyof Settings)[] = ['notionParentPageId', 'notionDbId', 'exportFormats', 'uiLanguage', 'markdownFrontmatter', 'filenameStyle', 'privacyConsentVersion'];
 const LOCAL_KEYS: (keyof Settings)[] = ['notionToken'];
 const SESSION_KEYS: (keyof Settings)[] = ['notionToken'];
@@ -26,10 +26,11 @@ export async function restrictLocalSettingsAccess(): Promise<void> {
   await browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 }
 
+/** The formats on offer. There is always one, so that the menu is never empty. */
 export function resolveExportFormats(settings: Settings): ExportFormat[] {
   const selected = (settings.exportFormats ?? []).filter((format): format is ExportFormat =>
     ALL_EXPORT_FORMATS.includes(format as ExportFormat));
-  return [...new Set(selected)];
+  return selected.length ? [...new Set(selected)] : ['markdown'];
 }
 
 export interface PagePreferences {

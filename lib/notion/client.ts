@@ -45,8 +45,6 @@ async function call(token: string, method: string, path: string, body?: unknown,
   }
 }
 
-const sameId = (a?: string, b?: string) => !!a && !!b && a.replace(/-/g, '') === b.replace(/-/g, '');
-
 export async function ensureDatabase(token: string, parentPageId: string): Promise<string> {
   const db = await call(token, 'POST', '/databases', {
     parent: { type: 'page_id', page_id: parentPageId },
@@ -69,28 +67,95 @@ export async function appendBlocks(token: string, pageId: string, children: any[
   await call(token, 'PATCH', `/blocks/${pageId}/children`, { children });
 }
 
-export type NotionValidationResult =
-  | { ok: true }
-  | { error: 'invalid-token' | 'parent-inaccessible' | 'network-error' | 'notion-error' | 'no-response' | 'reloaded' };
+export type NotionFailure = 'invalid-token' | 'parent-inaccessible' | 'network-error' | 'notion-error' | 'no-response' | 'reloaded';
+export type NotionValidationResult = { ok: true; title: string } | { error: NotionFailure };
 
-/** Verify the transient token and that its integration can read the configured parent page. */
-export async function validateNotionConnection(token: string, parentPageId: string): Promise<NotionValidationResult> {
+/** Where posts can go: an existing database, or a page that will hold a new archive. */
+export interface NotionTarget { title: string; databaseId?: string; parentPageId?: string }
+export type NotionTargetsResult = { targets: NotionTarget[] } | { error: NotionFailure };
+
+function failure(error: unknown): NotionFailure {
+  if (!(error instanceof NotionError)) return 'network-error';
+  if (error.status === 401) return 'invalid-token';
+  return error.status === 403 || error.status === 404 ? 'parent-inaccessible' : 'notion-error';
+}
+
+const isTrashed = (object: any) => !!(object?.archived || object?.in_trash);
+const bareId = (id?: string) => id?.replace(/-/g, '');
+const plainText = (text?: any[]) => (text ?? []).map((part) => part.plain_text ?? '').join('').trim();
+const databaseTarget = (db: any): NotionTarget => ({ title: plainText(db.title), databaseId: bareId(db.id), parentPageId: bareId(db.parent?.page_id) });
+const pageTarget = (page: any): NotionTarget => ({
+  title: plainText((Object.values(page.properties ?? {}) as any[]).find((property) => property?.type === 'title')?.title),
+  parentPageId: bareId(page.id),
+});
+
+/** Links to databases and to pages look alike, so try both. */
+async function readTarget(token: string, id: string): Promise<NotionTarget> {
+  const db = await call(token, 'GET', `/databases/${id}`).catch((error) => {
+    if (error instanceof NotionError && [400, 404].includes(error.status)) return null;
+    throw error;
+  });
+  if (db && !isTrashed(db)) return databaseTarget(db);
+  const page = await call(token, 'GET', `/pages/${id}`);
+  if (isTrashed(page)) throw new NotionError(404, 'In the trash');
+  return pageTarget(page);
+}
+
+/** Everything the connection can see, newest first, up to 300. Notion lists new permissions with some delay. */
+async function search(token: string, object: 'page' | 'database', query?: string): Promise<any[]> {
+  const found: any[] = [];
+  let cursor: string | undefined;
+  for (let request = 0; request < 3; request += 1) {
+    const reply = await call(token, 'POST', '/search', {
+      ...(query ? { query } : {}),
+      filter: { property: 'object', value: object },
+      sort: { timestamp: 'last_edited_time', direction: 'descending' },
+      page_size: 100,
+      ...(cursor ? { start_cursor: cursor } : {}),
+    });
+    found.push(...(reply.results ?? []));
+    cursor = reply.has_more ? reply.next_cursor : undefined;
+    if (!cursor) break;
+  }
+  return found.filter((item) => !isTrashed(item));
+}
+
+/**
+ * The places a connection can save to: archives made earlier, then the pages the user gave it.
+ * Pages inside those, and rows of databases, come along with them and are left out. With `link`,
+ * only the page or database that has this id.
+ */
+export async function findNotionTargets(token: string, link?: string): Promise<NotionTargetsResult> {
   try {
-    await call(token, 'GET', `/pages/${parentPageId}`);
-    return { ok: true };
+    if (link) return { targets: [await readTarget(token, link)] };
+    const [databases, pages] = await Promise.all([search(token, 'database', DATABASE_TITLE), search(token, 'page')]);
+    const visible = new Set(pages.map((page) => bareId(page.id)));
+    const outer = pages.filter(({ parent }) => !/^(database|data_source)_id$/.test(parent?.type) && !visible.has(bareId(parent?.page_id)));
+    // A page inside a column or toggle does not tell which page it is on; offer it only when nothing else is there.
+    const certain = outer.filter(({ parent }) => parent?.type !== 'block_id');
+    return { targets: [
+      ...databases.map(databaseTarget).filter(({ title }) => title === DATABASE_TITLE),
+      ...(certain.length ? certain : outer).map(pageTarget),
+    ] };
   } catch (error) {
-    if (error instanceof NotionError) {
-      if (error.status === 401) return { error: 'invalid-token' };
-      if (error.status === 403 || error.status === 404) return { error: 'parent-inaccessible' };
-      return { error: 'notion-error' };
-    }
-    return { error: 'network-error' };
+    return { error: failure(error) };
+  }
+}
+
+/** Verify that the token works and still reaches the place posts are saved to. */
+export async function validateNotionConnection(token: string, { databaseId, parentPageId }: Omit<NotionTarget, 'title'>): Promise<NotionValidationResult> {
+  try {
+    const db = databaseId ? await readTarget(token, databaseId).catch((error) => {
+      if (parentPageId && failure(error) === 'parent-inaccessible') return null; // deleted: the next save makes a new one
+      throw error;
+    }) : null;
+    return { ok: true, title: (db ?? await readTarget(token, parentPageId!)).title };
+  } catch (error) {
+    return { error: failure(error) };
   }
 }
 
 interface Database { id: string; properties: Record<string, { type?: string }> }
-
-const isTrashed = (object: any) => !!(object?.archived || object?.in_trash);
 
 async function readDatabase(token: string, id: string): Promise<Database | null> {
   try {
@@ -104,24 +169,24 @@ async function readDatabase(token: string, id: string): Promise<Database | null>
 
 /** Find an archive created earlier, for example before reconnecting or on another device. */
 async function findDatabase(token: string, parentPageId: string): Promise<Database | null> {
-  const { results = [] } = await call(token, 'POST', '/search', {
-    query: DATABASE_TITLE,
-    filter: { property: 'object', value: 'database' },
-  }).catch(() => ({}));
-  const match = results.find((db: any) => !isTrashed(db)
-    && sameId(db.parent?.page_id, parentPageId)
-    && (db.title ?? []).map((t: any) => t.plain_text ?? '').join('') === DATABASE_TITLE);
-  return match ? { id: match.id, properties: match.properties ?? {} } : null;
+  const found = (await search(token, 'database', DATABASE_TITLE).catch(() => []))
+    .find((db) => bareId(db.parent?.page_id) === bareId(parentPageId) && plainText(db.title) === DATABASE_TITLE);
+  if (found) return { id: found.id, properties: found.properties ?? {} };
+  // Search can miss what was shared a moment ago, and a second archive would be confusing: look at the page itself.
+  const { results = [] } = await call(token, 'GET', `/blocks/${parentPageId}/children?page_size=100`).catch(() => ({}));
+  const child = results.find((block: any) => block.type === 'child_database' && !isTrashed(block) && block.child_database?.title === DATABASE_TITLE);
+  return child ? readDatabase(token, child.id) : null;
 }
 
 let resolving: Promise<Database> | null = null;
 
 /** Reuse the archive database or create it. Concurrent exports share one lookup so only one is made. */
-function resolveDatabase(token: string, parentPageId: string, cachedId?: string): Promise<Database> {
+function resolveDatabase(token: string, parentPageId?: string, cachedId?: string): Promise<Database> {
   resolving ??= (async () => {
     let db = cachedId ? await readDatabase(token, cachedId) : null;
-    db ??= await findDatabase(token, parentPageId);
-    db ??= { id: await ensureDatabase(token, parentPageId), properties: {} };
+    if (!db && !parentPageId) throw new NotionError(404, 'The database is gone'); // it was not on a page
+    db ??= await findDatabase(token, parentPageId!);
+    db ??= { id: await ensureDatabase(token, parentPageId!), properties: {} };
     if (db.id !== cachedId) await setSettings({ notionDbId: db.id });
     return db;
   })().finally(() => { resolving = null; });
@@ -291,7 +356,7 @@ export async function runNotionExport(doc: Document, { lang, force, onProgress, 
   try {
     const { notionToken: token, notionParentPageId: parentId, notionDbId } = await getSettings();
     if (!token) return { error: 'no-token' };
-    if (!parentId) return { error: 'no-parent' };
+    if (!parentId && !notionDbId) return { error: 'no-parent' };
 
     const db = await resolveDatabase(token, parentId, notionDbId);
     const existing = force ? null : await findExisting(token, db, doc);
@@ -320,8 +385,7 @@ export async function runNotionExport(doc: Document, { lang, force, onProgress, 
     if (!(error instanceof NotionError)) {
       return { error: /failed to fetch|networkerror/i.test(String(error)) ? 'network-error' : String(error) };
     }
-    if (error.status === 401) return { error: 'invalid-token' };
-    if (error.status === 403 || error.status === 404) return { error: 'parent-inaccessible' };
-    return { error: `${error.message} (${error.status})` };
+    const reason = failure(error);
+    return { error: reason === 'notion-error' ? `${error.message} (${error.status})` : reason };
   }
 }

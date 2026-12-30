@@ -18,7 +18,7 @@ const request = {
   type: 'xstash:download-markdown' as const, jobId: 'j', baseName: 'Title', lang: 'en' as const, frontmatter: false,
   doc: { kind: 'tweet' as const, meta: { id: '1', url: 'https://x.com/a/status/1', author: { name: 'A', handle: 'a' }, createdAt: '2026-01-01T00:00:00.000Z' }, blocks: [] },
 };
-const bundle = { url: 'blob:x', filename: 'Title.zip', total: 2, missing: 1 };
+const bundle = { url: 'blob:x', filename: 'Title.zip', total: 2, missing: 1, missingVideos: 0 };
 const released = () => mock.runtime.sendMessage.mock.calls.filter(([m]) => m.type === 'xstash:offscreen-release').length;
 
 describe('downloadMarkdown', () => {
@@ -33,7 +33,7 @@ describe('downloadMarkdown', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('saves the bundle, reports missing images and frees the file', async () => {
-    await expect(downloadMarkdown(request)).resolves.toEqual({ ok: true, total: 2, missing: 1 });
+    await expect(downloadMarkdown(request)).resolves.toEqual({ ok: true, id: 7, total: 2, missing: 1, missingVideos: 0 });
     expect(mock.downloads.download).toHaveBeenCalledWith({ url: 'blob:x', filename: 'Title.zip', saveAs: false });
     expect(released()).toBe(1);
     expect(listeners.size).toBe(0);
@@ -66,7 +66,7 @@ describe('downloadMarkdown', () => {
     await expect(downloadMarkdown(request)).resolves.toMatchObject({ ok: true });
     expect(mock.downloads.download.mock.lastCall![0].filename).toBe('tweet-1.zip');
     mock.runtime.sendMessage.mockResolvedValue(undefined);
-    await expect(downloadMarkdown(request)).resolves.toEqual({ ok: true, textOnly: true });
+    await expect(downloadMarkdown(request)).resolves.toEqual({ ok: true, id: 7, textOnly: true });
     expect(mock.downloads.download.mock.lastCall![0]).toMatchObject({ filename: 'Title.md', url: expect.stringMatching(/^data:text\/markdown/) });
   });
   it('tells a cancelled save dialog from a failure', async () => {

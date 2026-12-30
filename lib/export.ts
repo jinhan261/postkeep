@@ -1,19 +1,20 @@
 import type { Document } from './model';
 import { pageText, type Language, type PageText } from './i18n';
-import { sendToBackground, type PageAction, type PageMarkdown, type ProgressMessage } from './messages';
+import { sendToBackground, type DownloadResult, type PageAction, type ProgressMessage } from './messages';
 import { docBaseName } from './naming';
-import { renderMarkdown } from './render/markdown';
+import { previewOf } from './preview';
 import { resolveDocument } from './resolve';
 import { getPagePreferences, type PagePreferences } from './settings';
 import { Toast, type ToastAction, type ToastContent } from './ui/toast';
+import { shownPicture } from './x-page';
 
 export interface ExportTarget { id: string; article: HTMLElement | null; wholeThread: boolean }
 
 const running = new Set<string>();
-const progressListeners = new Map<string, (done: number, total: number) => void>();
+const progressListeners = new Map<string, (progress: ProgressMessage) => void>();
 
-export function handleProgress({ jobId, done, total }: ProgressMessage): void {
-  progressListeners.get(jobId)?.(done, total);
+export function handleProgress(progress: ProgressMessage): void {
+  progressListeners.get(progress.jobId)?.(progress);
 }
 
 /** One export in progress. */
@@ -37,22 +38,6 @@ function success({ doc, text, prefs }: Job, message: string, { incomplete = fals
   return { kind: incomplete || extra.length ? 'warning' : 'success', message: sentences([message, ...extra], prefs.lang), actions };
 }
 
-export function markdownFor(target: ExportTarget, prefs: PagePreferences): PageMarkdown | null {
-  const doc = resolveDocument(target.id, target.article, target.wholeThread);
-  if (!doc) return null;
-  return { markdown: renderMarkdown(doc, prefs), note: sentences(notes(doc, pageText(prefs.lang)), prefs.lang) || null };
-}
-
-async function writeClipboard(value: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(value); return true; } catch { return false; }
-}
-
-async function copy(job: Job): Promise<ToastContent> {
-  return await writeClipboard(renderMarkdown(job.doc, job.prefs))
-    ? success(job, job.text.copied)
-    : { kind: 'error', message: job.text.copyFailed, actions: [job.retry] };
-}
-
 async function download(job: Job): Promise<ToastContent> {
   const { doc, text, prefs, jobId, retry } = job;
   const result = await sendToBackground({
@@ -64,11 +49,18 @@ async function download(job: Job): Promise<ToastContent> {
     if (result.error === 'reloaded') return { kind: 'error', message: text.reloaded };
     return { kind: 'error', message: result.error === 'no-response' ? text.errors['no-response'] : text.downloadFailed, actions: [retry] };
   }
+  const { id } = result as DownloadResult;
+  const show: ToastAction[] = id === undefined ? [] : [{ label: text.showFile, run: () => void sendToBackground({ type: 'xstash:show-download', id }) }];
   if ('textOnly' in result && result.textOnly) return success(job, text.savedTextOnly, { incomplete: true, actions: [retry] });
-  if ('missing' in result && result.missing) {
-    return success(job, text.savedMissing(result.missing, result.total ?? result.missing), { incomplete: true, actions: [retry] });
+  const { missing = 0, missingVideos = 0, total = missing } = result as DownloadResult;
+  if (missing || missingVideos) {
+    const message = sentences([
+      missing ? text.savedMissing(missing, total) : text.saved,
+      ...(missingVideos ? [text.videosLinked(missingVideos)] : []),
+    ], prefs.lang);
+    return success(job, message, { incomplete: true, actions: [retry] });
   }
-  return success(job, 'pending' in result && result.pending ? text.savePending : text.saved);
+  return 'pending' in result && result.pending ? success(job, text.savePending) : success(job, text.saved, { actions: show });
 }
 
 async function openPdf(job: Job): Promise<ToastContent> {
@@ -99,7 +91,7 @@ async function saveToNotion(job: Job): Promise<ToastContent> {
     : [];
   if (existing) {
     return {
-      kind: 'warning',
+      kind: partial ? 'warning' : 'success',
       message: partial ? text.notionPartial(doc.posts ?? 0) : text.notionExisting,
       actions: [...open, { label: partial ? text.saveThread : text.saveAgain, run: saveCopy }],
     };
@@ -111,7 +103,7 @@ async function saveToNotion(job: Job): Promise<ToastContent> {
 export const openSettings = (): void => void sendToBackground({ type: 'xstash:open-settings' });
 
 /** Run one export with a single status message from start to result. */
-export async function runExport(action: PageAction | 'copy', target: ExportTarget, { force = false } = {}): Promise<void> {
+export async function runExport(action: PageAction, target: ExportTarget, { force = false } = {}): Promise<void> {
   let prefs: PagePreferences;
   try { prefs = await getPagePreferences(); } catch {
     // Storage is unavailable only when this page outlived an extension update.
@@ -129,7 +121,7 @@ export async function runExport(action: PageAction | 'copy', target: ExportTarge
 
   running.add(key);
   const jobId = crypto.randomUUID();
-  const starting = { copy: text.copying, markdown: text.packing(0, 0), pdf: text.openingPdf, notion: text.notionWorking }[action];
+  const starting = { markdown: text.packing(0, 0), pdf: text.openingPdf, notion: text.notionWorking }[action];
   let cancelling = false;
   const cancel: ToastAction = {
     label: text.cancel,
@@ -141,16 +133,18 @@ export async function runExport(action: PageAction | 'copy', target: ExportTarge
     },
   };
   const cancellable = action === 'markdown' || action === 'notion';
-  const toast = new Toast(text, { kind: 'progress', message: starting, actions: cancellable ? [cancel] : [] });
-  progressListeners.set(jobId, (done, total) => {
+  const preview = previewOf(doc);
+  const toast = new Toast(text, { kind: 'progress', message: starting, actions: cancellable ? [cancel] : [] }, { of: preview, picture: shownPicture(target.article, preview.picture) });
+  progressListeners.set(jobId, ({ step, done, total, part = total ? done / total : undefined }) => {
     if (cancelling) return;
-    const message = action === 'notion' ? (done < total ? text.notionImages(done, total) : text.notionWorking) : text.packing(done, total);
-    toast.update({ kind: 'progress', message });
+    const message = action === 'notion' ? (done < total ? text.notionImages(done, total) : text.notionWorking)
+      : step === 'video' ? text.packingVideo(done, total) : text.packing(done, total);
+    toast.update({ kind: 'progress', message, part });
   });
 
   const job: Job = { doc, text, prefs, jobId, force, retry, saveCopy: () => void runExport(action, target, { force: true }) };
   try {
-    const outcome = await { copy, markdown: download, pdf: openPdf, notion: saveToNotion }[action](job);
+    const outcome = await { markdown: download, pdf: openPdf, notion: saveToNotion }[action](job);
     progressListeners.delete(jobId);
     toast.update(outcome);
   } catch (error) {
