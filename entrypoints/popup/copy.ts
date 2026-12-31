@@ -69,7 +69,7 @@ const zh = {
 const en: typeof zh = {
   settings: 'Settings', back: 'Back',
   welcomeTitle: 'Keep the\nbest of X as\nyour own files',
-  welcomeLead: 'Save posts, Articles, images and videos. Open one, and pull this bookmark out of the button beside Share.',
+  welcomeLead: 'Open a post to save its text, images and videos with the button beside Share.',
   formatsTitle: 'Save as',
   folder: 'Folder', folderDesc: 'Text as Markdown, with images and videos beside it. Text alone is a single file.',
   pdfDesc: 'Laid out for reading. Videos become a cover and a link.',
