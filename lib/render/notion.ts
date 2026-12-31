@@ -6,7 +6,7 @@ import { parseMarkdownTable } from './table';
 /** Notion rejects a request whose rich_text or children array is longer than this. */
 export const NOTION_ARRAY_LIMIT = 100;
 
-/** Schema used to auto-create the "XStash Archive" database. */
+/** Schema used to auto-create the "Postkeep Archive" database. */
 export const DB_SCHEMA: Record<string, any> = {
   Title: { title: {} },
   Author: { rich_text: {} },

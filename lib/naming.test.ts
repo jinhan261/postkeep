@@ -65,6 +65,27 @@ describe('docBaseName', () => {
     expect(docBaseName(base({ blocks: [{ type: 'paragraph', runs: [{ content: '今天天气不错。出门散步。' }] }] })))
       .toBe('今天天气不错');
   });
+  const named = (text: string) => docBaseName(base({ blocks: [{ type: 'paragraph', runs: [{ content: text }] }] }));
+  it('leaves punctuation out, at the end and in between', () => {
+    expect(named('孔子没想到；\n两千年后')).toBe('孔子没想到');
+    expect(named('这次旅行没用 Muse 害我多花了钱……')).toBe('这次旅行没用 Muse 害我多花了钱');
+    expect(named('“开源”，《红色警戒》类——作品（一）：')).toBe('开源 红色警戒 类 作品 一');
+    expect(named('He said: "Really" (yes)!')).toBe('He said Really yes');
+    expect(named('- @dotey: #AI 工具~')).toBe('dotey AI 工具');
+    expect(docBaseName(base({ kind: 'article', title: 'A/B: test!' }))).toBe('A B test');
+  });
+  it('keeps the marks that belong to a word, and emoji', () => {
+    expect(named("GPT-5.6 doesn't cost $1,000 or 100%, C# & l’été 🚀")).toBe("GPT-5.6 doesn't cost $1,000 or 100% C# l’été 🚀");
+  });
+  it('has no mark at the end after a long title was cut', () => {
+    expect(named(`${'a'.repeat(59)}-b and more`)).toBe('a'.repeat(59));
+  });
+  it('looks further when the first line has no words', () => {
+    expect(named('……\n真正的内容。后面')).toBe('真正的内容');
+    expect(named('？！你好。后面')).toBe('你好');
+    expect(docBaseName(base({ blocks: [{ type: 'paragraph', runs: [{ content: '……' }] }, { type: 'paragraph', runs: [{ content: '第二段' }] }] }))).toBe('第二段');
+    expect(named('？？？')).toBe('tweet-42');
+  });
   it('falls back to <kind>-<id> when there is no usable text', () => {
     expect(docBaseName(base({ blocks: [{ type: 'image', media: { remoteUrl: 'x' } }] }))).toBe('tweet-42');
     expect(docBaseName(base({ kind: 'article', title: '' }))).toBe('article-42');

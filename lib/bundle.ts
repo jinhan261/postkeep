@@ -5,7 +5,7 @@ import { imageBasename, extFromMime } from './images';
 import { docBaseName } from './naming';
 import { fetchImages, type ImageFetcher, type VideoFetcher } from './net';
 
-/** The file is assembled in memory, so all videos of one export share this much. */
+/** The files are held in memory until they are saved, so all videos of one export share this much. */
 export const VIDEO_BUDGET = 200 * 1024 * 1024;
 
 /**
@@ -23,30 +23,37 @@ export interface BundleOptions extends MarkdownOptions {
   /** When `signal` will fire by itself (as in `Date.now()`), so that a video can be chosen to arrive before. */
   deadline?: number;
 }
+export interface BundleFile { path: string; blob: Blob }
 export interface Bundle {
-  blob: Blob;
-  filename: string;
+  /** Names the text, and the folder around it when it comes with images or videos. */
+  name: string;
+  /** The text first, then what it links to. Paths are relative to the folder. */
+  files: BundleFile[];
   total: number;
   /** Images that stayed links because they could not be fetched. */
   missing: number;
   /** Videos that stayed links because they could not be fetched or are too large. */
   missingVideos: number;
+  /** Videos that are here, but not in their best quality. */
+  lowerVideos: number;
 }
 
 const playable = (media: MediaRef): string[] => media.videoVariants ?? (media.videoUrl ? [media.videoUrl] : []);
 
-/** Fetch the videos one after another. Returns the file for each video address that arrived. */
-async function fetchVideos(media: MediaRef[], fetchVideo: VideoFetcher, { signal, deadline, onProgress }: BundleOptions): Promise<Map<string, Blob>> {
+/** Fetch the videos one after another. Returns the file for each video address that arrived, and how many are not the best quality. */
+async function fetchVideos(media: MediaRef[], fetchVideo: VideoFetcher, { signal, deadline, onProgress }: BundleOptions): Promise<{ videos: Map<string, Blob>; lower: number }> {
   const videos = new Map(media.filter((m) => m.videoUrl).map((m) => [m.videoUrl!, playable(m)]));
   const found = new Map<string, Blob>();
   let left = VIDEO_BUDGET;
   let reached = IMAGES_PART;
+  let lower = 0;
   for (const [index, [url, variants]] of [...videos].entries()) {
     let reported = 0;
     const video = signal?.aborted ? null : await fetchVideo(variants, {
       maxBytes: left,
       deadline,
       signal,
+      onLowerQuality: () => { lower += 1; },
       onProgress: (done, total) => {
         // Data arrives in thousands of small pieces; a few updates per second are enough.
         if (Date.now() - reported < 250) return;
@@ -60,29 +67,27 @@ async function fetchVideos(media: MediaRef[], fetchVideo: VideoFetcher, { signal
     found.set(url, video);
     left -= video.size;
   }
-  return found;
+  return { videos: found, lower };
 }
 
 /**
- * Build the Markdown download: a plain .md, or a zip holding the .md with an `images/` and a
- * `videos/` folder. Media that cannot be fetched keep their remote URL and are counted.
+ * Build the files of a Markdown export: the .md alone, or with an `images/` and a `videos/`
+ * folder beside it. Media that cannot be fetched keep their remote URL and are counted.
  */
 export async function buildMarkdownBundle(source: Document, fetchImage: ImageFetcher, fetchVideo: VideoFetcher, options: BundleOptions = {}): Promise<Bundle> {
   const doc = structuredClone(source); // local paths are written below; never leak them into the caller's copy
   const base = options.baseName ?? docBaseName(doc);
   const media = collectMedia(doc);
+  const textFile = (): BundleFile => ({ path: `${base}.md`, blob: new Blob([renderMarkdown(doc, options)], { type: 'text/markdown;charset=utf-8' }) });
   if (!media.length) {
-    const blob = new Blob([renderMarkdown(doc, options)], { type: 'text/markdown;charset=utf-8' });
-    return { blob, filename: `${base}.md`, total: 0, missing: 0, missingVideos: 0 };
+    return { name: base, files: [textFile()], total: 0, missing: 0, missingVideos: 0, lowerVideos: 0 };
   }
 
-  const zip = new JSZip();
-  const used = new Set<string>();
-  const add = (folder: string, name: string, data: Uint8Array | ArrayBuffer): string => {
+  const files = new Map<string, Blob>();
+  const add = (folder: string, name: string, blob: Blob): string => {
     let path = `${folder}/${name}`;
-    while (used.has(path)) path = path.replace(/(\.[A-Za-z0-9]+)$/, '_x$1');
-    used.add(path);
-    zip.file(`${base}/${path}`, data);
+    while (files.has(path)) path = path.replace(/(\.[A-Za-z0-9]+)$/, '_x$1');
+    files.set(path, blob);
     return path;
   };
 
@@ -92,26 +97,33 @@ export async function buildMarkdownBundle(source: Document, fetchImage: ImageFet
     signal: options.signal,
     onProgress: (done, total) => options.onProgress?.({ step: 'images', done, total, part: done / total * imagesPart }),
   });
-  const videos = await fetchVideos(media, fetchVideo, options);
+  const { videos, lower } = await fetchVideos(media, fetchVideo, options);
   const videoPaths = new Map<string, string>();
-  for (const [url, file] of videos) videoPaths.set(url, add('videos', `${imageBasename(url)}.mp4`, await file.arrayBuffer()));
+  for (const [url, file] of videos) videoPaths.set(url, add('videos', `${imageBasename(url)}.mp4`, file));
   for (const m of media) if (m.videoUrl) m.localVideoPath = videoPaths.get(m.videoUrl);
 
-  // A video that is in the file needs no still.
+  // A video that is there needs no still.
   const stills = media.filter((m) => !m.localVideoPath);
   const urls = new Set(stills.map((m) => m.remoteUrl));
   const paths = new Map<string, string>();
   for (const [url, image] of images) {
-    if (urls.has(url)) paths.set(url, add('images', `${imageBasename(url)}.${extFromMime(image.mime)}`, image.bytes));
+    if (urls.has(url)) paths.set(url, add('images', `${imageBasename(url)}.${extFromMime(image.mime)}`, new Blob([image.bytes], { type: image.mime })));
   }
   for (const m of stills) m.localPath = paths.get(m.remoteUrl);
 
-  zip.file(`${base}/${base}.md`, renderMarkdown(doc, options));
   return {
-    blob: await zip.generateAsync({ type: 'blob' }),
-    filename: `${base}.zip`,
+    name: base,
+    files: [textFile(), ...[...files].map(([path, blob]) => ({ path, blob }))],
     total: urls.size,
     missing: urls.size - paths.size,
     missingVideos: new Set(stills.flatMap((m) => m.videoUrl ?? [])).size,
+    lowerVideos: lower,
   };
+}
+
+/** The same folder as one file, for when Chrome would ask about every file in it. */
+export async function zipBundle({ name, files }: Pick<Bundle, 'name' | 'files'>): Promise<Blob> {
+  const zip = new JSZip();
+  for (const { path, blob } of files) zip.file(`${name}/${path}`, await blob.arrayBuffer());
+  return zip.generateAsync({ type: 'blob' });
 }

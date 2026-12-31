@@ -1,15 +1,25 @@
 import { pdfText, resolveLanguage } from '@/lib/i18n';
-import { docLabel } from '@/lib/naming';
+import { docBaseName } from '@/lib/naming';
 import { printImageUrl } from '@/lib/images';
 import { collectMedia } from '@/lib/model';
 import { fetchImage, fetchImages, type ImageData } from '@/lib/net';
 import { readPdfJob, type PdfJob } from '@/lib/pdf-job';
 import { renderPdfBody, type LoadedImage, type LoadedImages } from '@/lib/render/pdf';
 import { isLongImage, sliceOffsets } from '@/lib/render/slices';
-import { ribbon } from '@/lib/ui/parts';
+import { ribbon, status, tint, type StatusAction, type StatusContent } from '@/lib/ui/parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const images: LoadedImages = {};
+const bookmark = ribbon($('mark'));
+
+/** Everything that is not the document stands on its bookmark. */
+function say(content: StatusContent, actions: StatusAction[] = [], help = ''): void {
+  const el = status(content, actions);
+  if (help) el.querySelector('.message')!.after(Object.assign(document.createElement('p'), { className: 'help', textContent: help }));
+  bookmark.querySelector('.status')?.remove();
+  bookmark.append(el);
+  tint(bookmark, content);
+}
 
 /** How much each pixel row of a picture varies, from 0 (one flat colour) to 255. */
 function rowContrast(bitmap: ImageBitmap): (y: number) => number {
@@ -65,59 +75,44 @@ async function loadImages(sources: Map<string, string>, onProgress: (done: numbe
 
 /** Never print with missing images unless the reader chose to continue without them. */
 function askAboutMissing(missing: number, total: number, text: ReturnType<typeof pdfText>): Promise<'retry' | 'continue'> {
-  $('problem-title').textContent = text.failed(missing, total);
-  $('problem-help').textContent = text.failedHelp;
-  $('retry').textContent = text.retry;
-  $('continue').textContent = text.continue;
-  $('status').textContent = '';
-  $('problem').hidden = false;
-  window.scrollTo(0, 0);
-  $('retry').focus();
   return new Promise((resolve) => {
-    const choose = (choice: 'retry' | 'continue') => () => { $('problem').hidden = true; resolve(choice); };
-    $('retry').onclick = choose('retry');
-    $('continue').onclick = choose('continue');
+    say({ kind: 'warning', message: text.failed(missing, total) }, [
+      { label: text.retry, run: () => resolve('retry') },
+      { label: text.continue, run: () => resolve('continue') },
+    ], text.failedHelp);
+    bookmark.querySelector('button')!.focus();
   });
 }
 
 async function show({ doc, lang }: PdfJob): Promise<void> {
   const text = pdfText(lang);
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-  document.title = docLabel(doc); // Chrome suggests this as the PDF file name
+  document.title = docBaseName(doc); // Chrome suggests this as the PDF file name
 
   // Show the text at once; images take their places when all of them are here.
   const page = $('page');
   const render = (loading: boolean) => { page.innerHTML = renderPdfBody(doc, images, lang, { loading }); }; // the renderer escapes every value from X
   render(true);
-  $('paper').hidden = false;
-  // The bookmark comes down as the images arrive.
-  const mark = ribbon();
-  const show = (part: number) => mark.style.setProperty('--part', String(part));
-  show(0);
-  $('paper').append(mark);
 
   const sources = new Map(collectMedia(doc).map((media) => [media.remoteUrl, printImageUrl(media)]));
-  const load = () => loadImages(sources, (done) => {
-    $('status').textContent = text.loading(done, sources.size);
-    if (sources.size) show(done / sources.size);
-  });
+  const total = sources.size;
+  const progress = (done: number) => say(total
+    ? { kind: 'progress', message: text.loading, count: text.images(done, total), part: done / total }
+    : { kind: 'progress', message: text.preparing });
+  const load = () => { progress(0); return loadImages(sources, progress); };
   let missing = await load();
   render(false);
-  while (missing.length && await askAboutMissing(missing.length, sources.size, text) === 'retry') {
+  while (missing.length && await askAboutMissing(missing.length, total, text) === 'retry') {
     render(true);
     missing = await load();
     render(false);
   }
   await Promise.all([...page.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
 
-  show(1);
-  $('status').textContent = text.ready;
-  $('print').textContent = text.print;
-  $('print').hidden = false;
-  $('print').onclick = () => window.print();
+  say({ kind: 'success', message: text.ready }, [{ label: text.print, run: () => window.print() }], text.readyHelp);
   window.print();
 }
 
 const job = await readPdfJob(new URLSearchParams(location.search).get('job') ?? '');
 if (job) await show(job);
-else $('status').textContent = pdfText(resolveLanguage()).expired;
+else say({ kind: 'error', message: pdfText(resolveLanguage()).expired });

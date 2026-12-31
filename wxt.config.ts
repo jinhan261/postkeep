@@ -7,7 +7,7 @@ const extensionKey = process.env.XSTASH_STORE === '1'
 export default defineConfig({
   manifest: {
     name: '__MSG_extensionName__',
-    short_name: 'XStash',
+    short_name: 'Postkeep',
     default_locale: 'en',
     // storage.session holds PDF jobs (10 MB quota from 112); offscreen needs 109, color-mix 111.
     minimum_chrome_version: '112',

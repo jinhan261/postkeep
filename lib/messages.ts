@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Document } from './model';
+import type { FolderProblem } from './folder';
 import type { Language } from './i18n';
 import type { Preview } from './preview';
 import type { NotionExportResult, NotionTargetsResult, NotionValidationResult } from './notion/client';
@@ -12,7 +13,9 @@ export type BackgroundRequest =
   /** Where can this token save to? `link` is the id from a pasted link. */
   | { type: 'xstash:notion-targets'; token: string; link?: string }
   | { type: 'xstash:notion-validate'; token: string; databaseId?: string; parentPageId?: string }
-  | { type: 'xstash:open-settings' }
+  | { type: 'xstash:open-settings'; view?: 'folder' }
+  /** From the page that asks for the folder: leave it and come back, so that Chrome offers to remember it. */
+  | { type: 'xstash:reopen' }
   | { type: 'xstash:show-download'; id: number }
   /** Also reaches the offscreen page, which stops fetching images for the job. */
   | { type: 'xstash:cancel'; jobId: string };
@@ -22,7 +25,14 @@ export interface DownloadResult {
   total?: number;
   missing?: number;
   missingVideos?: number;
+  /** Videos saved in a lower quality, because the best was too large or too slow. */
+  lowerVideos?: number;
   textOnly?: boolean;
+  /** One ZIP instead of a folder, because Chrome is set to ask where to save every single file. */
+  zipped?: boolean;
+  /** The folder the user chose. The post is there, unless `folderProblem` says why it is in the downloads folder. */
+  folder?: string;
+  folderProblem?: FolderProblem;
   /** Started, but not finished yet: a large file, or a save dialog that is still open. */
   pending?: boolean;
   /** Chrome's id of the download, to show the file in its folder. */
@@ -37,6 +47,7 @@ export interface BackgroundResponses {
   'xstash:notion-targets': NotionTargetsResult;
   'xstash:notion-validate': NotionValidationResult;
   'xstash:open-settings': { ok: boolean };
+  'xstash:reopen': { ok: boolean };
   'xstash:show-download': { ok: boolean };
   'xstash:cancel': { ok: boolean };
 }
@@ -44,8 +55,15 @@ export interface BackgroundResponses {
 /** Service worker → offscreen page (which can create blob: URLs). */
 export type OffscreenRequest =
   | { type: 'xstash:offscreen-bundle'; jobId: string; doc: Document; baseName: string; lang: Language; frontmatter: boolean }
-  | { type: 'xstash:offscreen-release'; url: string };
-export type BundleResult = { url: string; filename: string; total: number; missing: number; missingVideos: number } | { cancelled: true };
+  | { type: 'xstash:offscreen-save'; jobId: string; title: string; fallback: string; files: BundledFile[] }
+  | { type: 'xstash:offscreen-zip'; name: string; files: BundledFile[] }
+  | { type: 'xstash:offscreen-release'; urls: string[] };
+/** `path` is relative to the export's folder. */
+export interface BundledFile { path: string; url: string }
+export interface BundledFiles { name: string; files: BundledFile[]; total: number; missing: number; missingVideos: number; lowerVideos: number }
+export type BundleResult = BundledFiles | { cancelled: true };
+/** `folder` is missing when the user has not chosen one. */
+export interface FolderResult { folder?: string; outcome?: 'saved' | 'cancelled' | FolderProblem }
 
 /** Progress for a running job; relayed to the tab that started it. For the step `video`, the numbers are bytes. */
 export interface ProgressMessage { type: 'xstash:progress'; jobId: string; step?: 'images' | 'video'; done: number; total: number; part?: number }
@@ -71,7 +89,7 @@ export async function sendToBackground<T extends BackgroundRequest>(
     return (await browser.runtime.sendMessage(request)) ?? { ok: false, error: 'no-response' };
   } catch (error) {
     if (isExtensionReloaded(error)) return { ok: false, error: 'reloaded' };
-    console.warn('[XStash] background request failed', request.type, error);
+    console.warn('[Postkeep] background request failed', request.type, error);
     return { ok: false, error: 'no-response' };
   }
 }

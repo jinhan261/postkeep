@@ -29,7 +29,7 @@ await addDirectory(outputDir);
 
 const releaseDir = join(root, 'release');
 await mkdir(releaseDir, { recursive: true });
-const filename = `xstash-${manifest.version}-chrome-web-store.zip`;
+const filename = `postkeep-${manifest.version}-chrome-web-store.zip`;
 await writeFile(join(releaseDir, filename), await zip.generateAsync({
   type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 },
 }));

@@ -1,6 +1,6 @@
-# Contributing to XStash
+# Contributing to Postkeep
 
-Thanks for helping improve XStash.
+Thanks for helping improve Postkeep.
 
 ## Development setup
 
@@ -27,4 +27,4 @@ X's DOM and private GraphQL response shapes can change without notice. Keep sele
 
 ## Scope
 
-XStash supports individual X post and Article detail pages. Timeline-wide scraping, bulk capture, and OAuth are outside the current scope. Please open an issue before starting a large feature or architectural change.
+Postkeep supports individual X post and Article detail pages. Timeline-wide scraping, bulk capture, and OAuth are outside the current scope. Please open an issue before starting a large feature or architectural change.

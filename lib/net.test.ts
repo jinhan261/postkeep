@@ -106,10 +106,30 @@ describe('fetchVideo', () => {
       },
     }), { headers: { 'content-length': String(size) } });
     const fetchMock = vi.fn(async (url: string) => slow(url === HIGH ? 90 : 20));
-    expect(await run(fetchMock, { deadline: Date.now() + 60_000 })).toHaveLength(20);
+    const onLowerQuality = vi.fn();
+    expect(await run(fetchMock, { deadline: Date.now() + 60_000, onLowerQuality })).toHaveLength(20);
     expect(asked(fetchMock)).toEqual([HIGH, LOW]);
-    expect(await run(fetchMock, { deadline: Date.now() + 600_000 })).toHaveLength(90);
+    expect(onLowerQuality).toHaveBeenCalledTimes(1); // so that the reader hears about it
+    expect(await run(fetchMock, { deadline: Date.now() + 600_000, onLowerQuality })).toHaveLength(90);
+    expect(onLowerQuality).toHaveBeenCalledTimes(1);
     expect(await run(fetchMock, { deadline: Date.now() + 5000 }, [LOW])).toHaveLength(20);
+  });
+  it('does not take a lower quality for a slow start, but does for a download that becomes too slow', async () => {
+    const paced = (size: number, pause: (sent: number) => number) => {
+      let sent = 0;
+      return new Response(new ReadableStream({
+        async pull(controller) {
+          await new Promise((resolve) => setTimeout(resolve, pause(sent)));
+          controller.enqueue(new Uint8Array(1));
+          if ((sent += 1) === size) controller.close();
+        },
+      }), { headers: { 'content-length': String(size) } });
+    };
+    const deadline = () => Date.now() + 240_000;
+    // Three bytes in 24 seconds, then ten per second.
+    expect(await run(vi.fn(async (url: string) => (url === HIGH ? paced(90, (sent) => (sent < 3 ? 8000 : 100)) : video('low'))), { deadline: deadline() })).toHaveLength(90);
+    // The other way round: the fast start must not hide that it will never finish.
+    expect(await run(vi.fn(async (url: string) => (url === HIGH ? paced(90, (sent) => (sent < 30 ? 100 : 9000)) : video('low'))), { deadline: deadline() })).toBe('low');
   });
   it('starts again after a failure or an incomplete file, but not for ever', async () => {
     const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(video('par', 7)).mockResolvedValueOnce(video('whole'));

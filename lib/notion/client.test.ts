@@ -91,18 +91,20 @@ function mockNotion(routes: Record<string, any>) {
 }
 const text = (value: string) => [{ plain_text: value }];
 const page = (id: string, title: string, parent: any = { type: 'workspace' }) => ({ id, parent, properties: { Name: { type: 'title', title: text(title) } } });
-const archive = { id: 'd-b', title: text('XStash Archive'), parent: { type: 'page_id', page_id: 'sy-nc' } };
+const archive = { id: 'd-b', title: text('Postkeep Archive'), parent: { type: 'page_id', page_id: 'sy-nc' } };
 const found = (databases: any[], pages: any[]) => ({ 'POST /search': (body: any) => ({ results: body.filter.value === 'database' ? databases : pages }) });
 
 describe('findNotionTargets', () => {
   it('offers the archive first, then the pages the user gave the connection', async () => {
-    mockNotion(found([archive, { id: 'x', title: text('Not XStash Archive') }], [
+    const old = { id: 'd-o', title: text('XStash Archive'), parent: { type: 'page_id', page_id: 'old' } }; // from before the new name
+    mockNotion(found([archive, old, { id: 'x', title: text('Not Postkeep Archive') }], [
       page('sync', 'Sync'), page('inner', 'Inside Sync', { type: 'page_id', page_id: 'sy-nc' }),
       page('row', 'A saved post', { type: 'database_id', database_id: 'db' }), page('col', 'In a column', { type: 'block_id', block_id: 'b' }),
       page('given', 'Its parent is not shared', { type: 'page_id', page_id: 'hidden' }), { ...page('old', 'Deleted'), in_trash: true },
     ]));
     await expect(findNotionTargets('t')).resolves.toEqual({ targets: [
-      { title: 'XStash Archive', databaseId: 'db', parentPageId: 'sync' },
+      { title: 'Postkeep Archive', databaseId: 'db', parentPageId: 'sync' },
+      { title: 'XStash Archive', databaseId: 'do', parentPageId: 'old' },
       { title: 'Sync', parentPageId: 'sync' }, { title: 'Its parent is not shared', parentPageId: 'given' },
     ] });
   });
@@ -112,7 +114,7 @@ describe('findNotionTargets', () => {
   });
   it('takes a link to a database as well as one to a page', async () => {
     mockNotion({ 'GET /databases/db': archive, 'GET /pages/pg': page('pg', 'Notes') });
-    await expect(findNotionTargets('t', 'db')).resolves.toEqual({ targets: [{ title: 'XStash Archive', databaseId: 'db', parentPageId: 'sync' }] });
+    await expect(findNotionTargets('t', 'db')).resolves.toEqual({ targets: [{ title: 'Postkeep Archive', databaseId: 'db', parentPageId: 'sync' }] });
     await expect(findNotionTargets('t', 'pg')).resolves.toEqual({ targets: [{ title: 'Notes', parentPageId: 'pg' }] });
     await expect(findNotionTargets('t', 'other')).resolves.toEqual({ error: 'parent-inaccessible' });
   });
@@ -125,7 +127,7 @@ describe('findNotionTargets', () => {
 describe('validateNotionConnection', () => {
   it('names the place, and accepts that the database was deleted while its page is still there', async () => {
     mockNotion({ 'GET /databases/db': archive, 'GET /pages/pg': page('pg', 'Notes') });
-    await expect(validateNotionConnection('t', { databaseId: 'db', parentPageId: 'pg' })).resolves.toEqual({ ok: true, title: 'XStash Archive' });
+    await expect(validateNotionConnection('t', { databaseId: 'db', parentPageId: 'pg' })).resolves.toEqual({ ok: true, title: 'Postkeep Archive' });
     await expect(validateNotionConnection('t', { databaseId: 'gone', parentPageId: 'pg' })).resolves.toEqual({ ok: true, title: 'Notes' });
     await expect(validateNotionConnection('t', { databaseId: 'gone' })).resolves.toEqual({ error: 'parent-inaccessible' });
   });
@@ -245,7 +247,7 @@ describe('runNotionExport', () => {
     delete settings.notionDbId;
     notion({
       ...happy, 'POST /search': () => ({ json: { results: [] } }),
-      'GET /blocks/parent/children': () => ({ json: { results: [{ type: 'child_database', id: 'db', child_database: { title: 'XStash Archive' } }] } }),
+      'GET /blocks/parent/children': () => ({ json: { results: [{ type: 'child_database', id: 'db', child_database: { title: 'Postkeep Archive' } }] } }),
     });
     await expect(runNotionExport(doc())).resolves.toMatchObject({ ok: true });
     expect(settings.notionDbId).toBe('db');
@@ -258,7 +260,7 @@ describe('runNotionExport', () => {
     settings.notionDbId = 'gone';
     await expect(runNotionExport(doc())).resolves.toEqual({ error: 'parent-inaccessible' });
   });
-  it('finds an existing archive before creating one, and creates only one for parallel exports', async () => {
+  it('finds an existing archive before creating one, also one from before the new name, and creates only one for parallel exports', async () => {
     delete settings.notionDbId;
     notion({ ...happy, 'POST /search': () => ({ json: { results: [{ id: 'db', parent: { page_id: 'par-ent' }, title: [{ plain_text: 'XStash Archive' }], properties: schema }] } }) });
     await runNotionExport(doc());

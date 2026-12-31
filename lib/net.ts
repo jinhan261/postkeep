@@ -2,7 +2,7 @@ export interface ImageData { bytes: Uint8Array<ArrayBuffer>; mime: string }
 export type ImageFetcher = (url: string, signal?: AbortSignal) => Promise<ImageData | null>;
 
 const IMAGE_HOST = 'pbs.twimg.com';
-/** Allows requests from other origins, so XStash needs no host permission for it. */
+/** Allows requests from other origins, so Postkeep needs no host permission for it. */
 const VIDEO_HOST = 'video.twimg.com';
 /** Chrome throttles extension requests that keep failing with 5xx, so back off instead of hammering. */
 const RETRY_DELAYS = [800, 2500];
@@ -109,8 +109,13 @@ export async function fetchImages(
   return found;
 }
 
-/** After this long, the speed of a download says whether it can finish in time. */
-const JUDGE_SPEED_AFTER = 8000;
+/**
+ * After this long, the speed of a download says whether it can finish in time. Many start slowly, for
+ * example while the page plays the same video, so be patient; but not for more than an eighth of the time left.
+ */
+const JUDGE_SPEED_AFTER = 30_000;
+/** The speed counts over the last one or two of these, so that a slow start is forgotten. */
+const SPEED_WINDOW = 10_000;
 
 export interface VideoOptions {
   /** Take a lower quality rather than exceed this many bytes. */
@@ -120,6 +125,8 @@ export interface VideoOptions {
   signal?: AbortSignal;
   /** In bytes. `size` is 0 when X does not say how large the file is. */
   onProgress?: (received: number, size: number) => void;
+  /** The best quality was not possible, and a lower one has arrived. */
+  onLowerQuality?: () => void;
 }
 export type VideoFetcher = (variants: readonly string[], options: VideoOptions) => Promise<Blob | null>;
 
@@ -132,6 +139,9 @@ async function readVideo(response: Response, { maxBytes, deadline = Infinity, on
   if (size > maxBytes) throw new DoesNotFit();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   const started = Date.now();
+  const patience = Math.min(JUDGE_SPEED_AFTER, (deadline - started) / 8);
+  let since = { at: started, received: 0 };
+  let next = since;
   let received = 0;
   const reader = response.body!.getReader();
   for (;;) {
@@ -139,8 +149,9 @@ async function readVideo(response: Response, { maxBytes, deadline = Infinity, on
     if (done) break;
     onData();
     received += value.byteLength;
-    const elapsed = Date.now() - started;
-    const tooSlow = elapsed > JUDGE_SPEED_AFTER && Date.now() + (elapsed / received) * (size - received) > deadline;
+    const now = Date.now();
+    const tooSlow = now - started > patience && now + (now - since.at) / (received - since.received) * (size - received) > deadline;
+    if (now - next.at > SPEED_WINDOW) { since = next; next = { at: now, received }; }
     if (received > maxBytes || tooSlow) throw new DoesNotFit();
     chunks.push(value as Uint8Array<ArrayBuffer>);
     onProgress?.(received, size);
@@ -169,7 +180,11 @@ export async function fetchVideo(variants: readonly string[], options: VideoOpti
       signal?.addEventListener('abort', abort);
       try {
         const response = await fetch(url, { credentials: 'omit', signal: controller.signal });
-        if (response.ok) return await readVideo(response, limits, restart);
+        if (response.ok) {
+          const video = await readVideo(response, limits, restart);
+          if (index) options.onLowerQuality?.();
+          return video;
+        }
         if (response.status < 500 && response.status !== 429) break; // this quality does not exist: try the next
       } catch (error) {
         if (error instanceof DoesNotFit) { abort(); break; }

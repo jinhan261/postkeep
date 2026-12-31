@@ -7,7 +7,9 @@ import type { Document, MediaRef } from '../model';
 
 export const NOTION_VERSION = '2022-06-28';
 const BASE = 'https://api.notion.com/v1';
-const DATABASE_TITLE = 'XStash Archive';
+const DATABASE_TITLE = 'Postkeep Archive';
+/** The extension used to be called XStash. Archives made then go on being used, under their old name. */
+const isArchive = (title?: string) => title === DATABASE_TITLE || title === 'XStash Archive';
 const MIB = 1024 * 1024;
 const SINGLE_PART_LIMIT = 20 * MIB;   // larger files need Notion's multi-part flow
 const FREE_PLAN_LIMIT = 5 * MIB;      // used when the workspace limit cannot be read
@@ -75,7 +77,11 @@ export interface NotionTarget { title: string; databaseId?: string; parentPageId
 export type NotionTargetsResult = { targets: NotionTarget[] } | { error: NotionFailure };
 
 function failure(error: unknown): NotionFailure {
-  if (!(error instanceof NotionError)) return 'network-error';
+  if (!(error instanceof NotionError)) {
+    if (/failed to fetch|networkerror/i.test(String(error))) return 'network-error';
+    console.error('[Postkeep] could not read the reply from Notion', error);
+    return 'notion-error';
+  }
   if (error.status === 401) return 'invalid-token';
   return error.status === 403 || error.status === 404 ? 'parent-inaccessible' : 'notion-error';
 }
@@ -128,13 +134,13 @@ async function search(token: string, object: 'page' | 'database', query?: string
 export async function findNotionTargets(token: string, link?: string): Promise<NotionTargetsResult> {
   try {
     if (link) return { targets: [await readTarget(token, link)] };
-    const [databases, pages] = await Promise.all([search(token, 'database', DATABASE_TITLE), search(token, 'page')]);
+    const [databases, pages] = await Promise.all([search(token, 'database', 'Archive'), search(token, 'page')]);
     const visible = new Set(pages.map((page) => bareId(page.id)));
     const outer = pages.filter(({ parent }) => !/^(database|data_source)_id$/.test(parent?.type) && !visible.has(bareId(parent?.page_id)));
     // A page inside a column or toggle does not tell which page it is on; offer it only when nothing else is there.
     const certain = outer.filter(({ parent }) => parent?.type !== 'block_id');
     return { targets: [
-      ...databases.map(databaseTarget).filter(({ title }) => title === DATABASE_TITLE),
+      ...databases.map(databaseTarget).filter(({ title }) => isArchive(title)),
       ...(certain.length ? certain : outer).map(pageTarget),
     ] };
   } catch (error) {
@@ -169,12 +175,12 @@ async function readDatabase(token: string, id: string): Promise<Database | null>
 
 /** Find an archive created earlier, for example before reconnecting or on another device. */
 async function findDatabase(token: string, parentPageId: string): Promise<Database | null> {
-  const found = (await search(token, 'database', DATABASE_TITLE).catch(() => []))
-    .find((db) => bareId(db.parent?.page_id) === bareId(parentPageId) && plainText(db.title) === DATABASE_TITLE);
+  const found = (await search(token, 'database', 'Archive').catch(() => []))
+    .find((db) => bareId(db.parent?.page_id) === bareId(parentPageId) && isArchive(plainText(db.title)));
   if (found) return { id: found.id, properties: found.properties ?? {} };
   // Search can miss what was shared a moment ago, and a second archive would be confusing: look at the page itself.
   const { results = [] } = await call(token, 'GET', `/blocks/${parentPageId}/children?page_size=100`).catch(() => ({}));
-  const child = results.find((block: any) => block.type === 'child_database' && !isTrashed(block) && block.child_database?.title === DATABASE_TITLE);
+  const child = results.find((block: any) => block.type === 'child_database' && !isTrashed(block) && isArchive(block.child_database?.title));
   return child ? readDatabase(token, child.id) : null;
 }
 

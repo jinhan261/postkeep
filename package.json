@@ -1,5 +1,5 @@
 {
-  "name": "xstash",
+  "name": "postkeep",
   "private": true,
   "description": "Export X posts and Articles to Markdown, PDF, or Notion.",
   "type": "module",

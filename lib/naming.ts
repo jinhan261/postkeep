@@ -36,11 +36,19 @@ export function sanitizeFilename(name: string, max = 80): string {
   return /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s) ? `_${s}` : s;
 }
 
+const WORDS = /[\p{L}\p{N}\p{S}]/u; // also emoji
+const LETTER = '[\\p{sc=Latin}\\p{sc=Cyrl}\\p{sc=Grek}\\d]';
+/** Marks that belong to a word (3.5, 1,000, GPT-5, don't, 100%, C#), or else any punctuation. */
+const PUNCTUATION = new RegExp(`((?<=${LETTER})['’.\\-_&@](?=${LETTER})|(?<=\\d),(?=\\d)|(?<=${LETTER})[%#])|[\\p{P}~～｜|\`^]`, 'gu');
+
+/** A title for the name of a file or folder, without punctuation: 孔子没想到； becomes 孔子没想到. */
+const withoutPunctuation = (title: string) => title.replace(PUNCTUATION, (_, ofWord?: string) => ofWord ?? ' ').replace(/\s+/g, ' ').trim();
+
 function firstTextBlock(doc: Document): string {
   for (const b of doc.blocks) {
     if (b.type === 'paragraph' || b.type === 'heading' || b.type === 'quote' || b.type === 'list_item') {
       const t = plainText(b.runs).trim();
-      if (t) return t;
+      if (WORDS.test(t)) return t;
     }
   }
   return '';
@@ -48,11 +56,12 @@ function firstTextBlock(doc: Document): string {
 
 /** The first sentence of some text: up to the first 。！？!? or newline, capped. */
 export function firstSentence(text: string, max = 60): string {
-  const t = (text ?? '').trim();
+  // A first line of nothing but “……” says nothing.
+  const t = (text ?? '').split('\n').filter((line) => WORDS.test(line)).join('\n').trim();
   if (!t) return '';
   // CJK 。！？ always terminate; ASCII .!? only when followed by whitespace/end
   // (so "3.5nm" and URLs don't split); a newline ends the first line too.
-  const m = t.match(/^[\s\S]*?(?:[。！？]|[.!?](?=\s|$)|\n)/);
+  const m = t.match(/^[\s。！？.!?]*[\s\S]*?(?:[。！？]|[.!?](?=\s|$)|\n)/);
   const s = (m ? m[0] : t).replace(/[。！？.!?\s]+$/, '').trim();
   return truncate(s, max).trim();
 }
@@ -67,9 +76,10 @@ export function docLabel(doc: Document): string {
   return docTitle(doc) || `${doc.kind}-${doc.meta.id}`;
 }
 
-/** Base name for the downloaded file, its inner folder and the .md inside it. */
+/** Base name for the downloaded file, or for the folder and the .md inside it. */
 export function docBaseName(doc: Document, style: FilenameStyle = 'title'): string {
-  const title = sanitizeFilename(docTitle(doc)) || `${doc.kind}-${doc.meta.id}`;
+  // Twice, because cutting a long title can leave a mark at its end.
+  const title = withoutPunctuation(sanitizeFilename(withoutPunctuation(docTitle(doc)))) || `${doc.kind}-${doc.meta.id}`;
   if (style === 'title') return title;
   const date = localDate(doc.meta.createdAt);
   const author = doc.meta.author.handle ? `@${doc.meta.author.handle}` : '';

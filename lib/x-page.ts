@@ -1,13 +1,11 @@
 /**
- * Everything XStash knows about X's markup outside the text of a post: which elements are posts,
+ * Everything Postkeep knows about X's markup outside the text of a post: which elements are posts,
  * which post they show, and where their buttons are. Two web clients are in use. The older one
  * marks its elements with `data-testid`; the newer one (late 2026) dropped those and uses
  * `data-engagement-action`, `data-article-part` and `data-slot`. When buttons stop appearing
  * after an X redesign, look here first.
  */
 import { extractStatusId } from './ids';
-import { imageBasename } from './images';
-import type { MediaRef } from './model';
 
 const OLD_POST = 'article[data-testid="tweet"]';
 /** A quoted post, or one embedded in an Article, in the newer client. */
@@ -95,13 +93,4 @@ export function findBarePost(): HTMLElement | null {
     while (root.parentElement && !root.querySelector('[data-article-part="body"]')) root = root.parentElement;
   } else if (bar.parentElement) root = bar.parentElement;
   return root;
-}
-
-/** The address under which the page already shows a picture or the still of a video, if it does. */
-export function shownPicture(post: HTMLElement | null, media: MediaRef | undefined): string | undefined {
-  if (!post || !media) return undefined;
-  const name = imageBasename(media.remoteUrl);
-  const isIt = (address: string) => address.startsWith('https://pbs.twimg.com/') && address.includes(name);
-  return [...post.querySelectorAll('img')].map((img) => img.currentSrc || img.src).find(isIt)
-    ?? [...post.querySelectorAll('video')].map((video) => video.poster).find(isIt);
 }

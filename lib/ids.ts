@@ -4,7 +4,7 @@ export function extractStatusId(href: string): string | null {
   return m ? m[1] : null;
 }
 
-/** XStash only acts on an individual post or Article page, never on a timeline. */
+/** Postkeep only acts on an individual post or Article page, never on a timeline. */
 export function isDetailPath(pathname: string): boolean {
   return /^\/(?:i\/web|[^/]+)\/(?:status|article)\/\d+(?:\/|$)/.test(pathname);
 }

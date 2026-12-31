@@ -1,12 +1,12 @@
-import type { Document } from './model';
+import { collectMedia, type Document } from './model';
 import { pageText, type Language, type PageText } from './i18n';
 import { sendToBackground, type DownloadResult, type PageAction, type ProgressMessage } from './messages';
 import { docBaseName } from './naming';
-import { previewOf } from './preview';
 import { resolveDocument } from './resolve';
 import { getPagePreferences, type PagePreferences } from './settings';
-import { Toast, type ToastAction, type ToastContent } from './ui/toast';
-import { shownPicture } from './x-page';
+import { JobStatus, type JobAction, type JobContent } from './ui/job-status';
+import { buttonOf, markKept } from './ui/post-button';
+import { Ribbon } from './ui/ribbon';
 
 export interface ExportTarget { id: string; article: HTMLElement | null; wholeThread: boolean }
 
@@ -18,7 +18,10 @@ export function handleProgress(progress: ProgressMessage): void {
 }
 
 /** One export in progress. */
-interface Job { doc: Document; text: PageText; prefs: PagePreferences; jobId: string; force: boolean; retry: ToastAction; saveCopy: () => void }
+interface Job { doc: Document; text: PageText; prefs: PagePreferences; jobId: string; force: boolean; retry: JobAction; saveCopy: JobAction['run'] }
+
+/** `kept`: the post is now in a file or in Notion. */
+type Outcome = JobContent & { kept?: boolean };
 
 function sentences(parts: string[], lang: Language): string {
   if (parts.length < 2) return parts[0] ?? '';
@@ -33,56 +36,61 @@ function notes(doc: Document, text: PageText): string[] {
 }
 
 /** The result of an export that worked, with everything that is missing from it. */
-function success({ doc, text, prefs }: Job, message: string, { incomplete = false, actions }: { incomplete?: boolean; actions?: ToastAction[] } = {}): ToastContent {
+function success({ doc, text, prefs }: Job, message: string, { incomplete = false, kept = true, actions }: { incomplete?: boolean; kept?: boolean; actions?: JobAction[] } = {}): Outcome {
   const extra = notes(doc, text);
-  return { kind: incomplete || extra.length ? 'warning' : 'success', message: sentences([message, ...extra], prefs.lang), actions };
+  return { kind: incomplete || extra.length ? 'warning' : 'success', message: sentences([message, ...extra], prefs.lang), actions, kept };
 }
 
-async function download(job: Job): Promise<ToastContent> {
+async function download(job: Job): Promise<Outcome> {
   const { doc, text, prefs, jobId, retry } = job;
   const result = await sendToBackground({
     type: 'xstash:download-markdown', jobId, doc,
     baseName: docBaseName(doc, prefs.filenameStyle), lang: prefs.lang, frontmatter: prefs.frontmatter,
   });
   if (!result.ok) {
-    if (result.error === 'cancelled') return { kind: 'warning', message: text.cancelled };
-    if (result.error === 'reloaded') return { kind: 'error', message: text.reloaded };
+    if (result.error === 'cancelled') return { kind: 'cancelled', message: text.cancelled };
+    if (result.error === 'reloaded') return reloadNeeded(text);
     return { kind: 'error', message: result.error === 'no-response' ? text.errors['no-response'] : text.downloadFailed, actions: [retry] };
   }
-  const { id } = result as DownloadResult;
-  const show: ToastAction[] = id === undefined ? [] : [{ label: text.showFile, run: () => void sendToBackground({ type: 'xstash:show-download', id }) }];
+  const { id, folder, folderProblem } = result as DownloadResult;
+  const show: JobAction[] = id === undefined ? [] : [{ label: text.showFile, run: () => void sendToBackground({ type: 'xstash:show-download', id }) }];
   if ('textOnly' in result && result.textOnly) return success(job, text.savedTextOnly, { incomplete: true, actions: [retry] });
-  const { missing = 0, missingVideos = 0, total = missing } = result as DownloadResult;
-  if (missing || missingVideos) {
+  const { missing = 0, missingVideos = 0, lowerVideos = 0, total = missing } = result as DownloadResult;
+  const saved = folder && !folderProblem ? text.savedTo(folder) : text.saved;
+  if (missing || missingVideos || lowerVideos || folderProblem) {
     const message = sentences([
-      missing ? text.savedMissing(missing, total) : text.saved,
+      ...(folderProblem ? [text.folderProblems[folderProblem](folder!)] : []),
+      ...(missing ? [text.savedMissing(missing, total)] : folderProblem ? [] : [saved]),
       ...(missingVideos ? [text.videosLinked(missingVideos)] : []),
+      ...(lowerVideos ? [text.videosLower(lowerVideos)] : []),
     ], prefs.lang);
-    return success(job, message, { incomplete: true, actions: [retry] });
+    const allow: JobAction = { label: folderProblem === 'permission' ? text.allowFolder : text.chooseFolder, run: () => openSettings('folder') };
+    return success(job, message, { incomplete: true, actions: [folderProblem ? allow : retry] });
   }
-  return 'pending' in result && result.pending ? success(job, text.savePending) : success(job, text.saved, { actions: show });
+  if ('pending' in result && result.pending) return success(job, text.savePending, { kept: false });
+  return success(job, 'zipped' in result && result.zipped ? text.savedZip : saved, { actions: show });
 }
 
-async function openPdf(job: Job): Promise<ToastContent> {
+async function openPdf(job: Job): Promise<Outcome> {
   const { doc, text, prefs, retry } = job;
   const result = await sendToBackground({ type: 'xstash:open-pdf', doc, lang: prefs.lang });
-  if (result.ok) return success(job, text.openingPdf);
-  if ('error' in result && result.error === 'reloaded') return { kind: 'error', message: text.reloaded };
+  if (result.ok) return success(job, text.openingPdf, { kept: false });
+  if ('error' in result && result.error === 'reloaded') return reloadNeeded(text);
   return { kind: 'error', message: text.pdfFailed, actions: [retry] };
 }
 
-async function saveToNotion(job: Job): Promise<ToastContent> {
+async function saveToNotion(job: Job): Promise<Outcome> {
   const { doc, text, prefs, jobId, force, retry, saveCopy } = job;
   const result = await sendToBackground({ type: 'xstash:notion-export', jobId, doc, lang: prefs.lang, force });
   if (!result.ok) {
     const error = result.error ?? 'no-response';
-    if (error === 'cancelled') return { kind: 'warning', message: text.cancelled };
-    if (error === 'reloaded') return { kind: 'error', message: text.reloaded };
+    if (error === 'cancelled') return { kind: 'cancelled', message: text.cancelled };
+    if (error === 'reloaded') return reloadNeeded(text);
     const needsSettings = ['no-token', 'no-parent', 'invalid-token'].includes(error);
     return {
       kind: 'error',
       message: text.errors[error] ?? text.notionFailed(error),
-      actions: [needsSettings ? { label: text.openSettings, run: openSettings } : retry],
+      actions: [needsSettings ? { label: text.openSettings, run: () => openSettings() } : retry],
     };
   }
   const { url, existing, partial, linked } = result as { url?: string; existing?: boolean; partial?: boolean; linked?: number };
@@ -92,64 +100,69 @@ async function saveToNotion(job: Job): Promise<ToastContent> {
   if (existing) {
     return {
       kind: partial ? 'warning' : 'success',
+      kept: !partial,
       message: partial ? text.notionPartial(doc.posts ?? 0) : text.notionExisting,
-      actions: [...open, { label: partial ? text.saveThread : text.saveAgain, run: saveCopy }],
+      actions: [...open, { label: partial ? text.saveThread : text.saveAgain, run: saveCopy, handsOn: true }],
     };
   }
   if (linked) return success(job, text.notionLinked(linked), { incomplete: true, actions: open });
   return success(job, text.notionSaved, { actions: open });
 }
 
-export const openSettings = (): void => void sendToBackground({ type: 'xstash:open-settings' });
+/** The page has to be loaded again before anything works. */
+export const reloadNeeded = (text: PageText, message = text.reloaded): JobContent => ({ kind: 'error', message, actions: [{ label: text.reload, run: () => location.reload() }] });
+export const openSettings = (view?: 'folder'): void => void sendToBackground({ type: 'xstash:open-settings', view });
 
-/** Run one export with a single status message from start to result. */
-export async function runExport(action: PageAction, target: ExportTarget, { force = false } = {}): Promise<void> {
+/** Run one export. Its bookmark shows it from start to result; without one from the menu, it comes out of the post's button. */
+export async function runExport(action: PageAction, target: ExportTarget, { force = false, ribbon = new Ribbon(() => buttonOf(target.id)) }: { force?: boolean; ribbon?: Ribbon } = {}): Promise<void> {
   let prefs: PagePreferences;
   try { prefs = await getPagePreferences(); } catch {
     // Storage is unavailable only when this page outlived an extension update.
     const text = pageText(document.documentElement.lang.startsWith('zh') ? 'zh' : 'en');
-    new Toast(text, { kind: 'error', message: text.reloaded });
+    new JobStatus(text, reloadNeeded(text), ribbon);
     return;
   }
   const text = pageText(prefs.lang);
-  const retry: ToastAction = { label: text.retry, run: () => void runExport(action, target, { force }) };
+  const retry: JobAction = { label: text.retry, handsOn: true, run: (same) => void runExport(action, target, { force, ribbon: same }) };
   const key = `${action}:${target.id}`;
-  if (running.has(key)) { new Toast(text, { kind: 'warning', message: text.busy }); return; }
+  if (running.has(key)) { new JobStatus(text, { kind: 'warning', message: text.busy }, ribbon); return; }
 
   const doc = resolveDocument(target.id, target.article, target.wholeThread);
-  if (!doc) { new Toast(text, { kind: 'error', message: text.notFound, actions: [retry] }); return; }
+  if (!doc) { new JobStatus(text, reloadNeeded(text, text.notFound), ribbon); return; }
 
   running.add(key);
   const jobId = crypto.randomUUID();
-  const starting = { markdown: text.packing(0, 0), pdf: text.openingPdf, notion: text.notionWorking }[action];
   let cancelling = false;
-  const cancel: ToastAction = {
+  const cancel: JobAction = {
     label: text.cancel,
-    keepOpen: true, // the job decides how it ends: it may have finished just before
+    handsOn: true, // the job decides how it ends: it may have finished just before
     run: () => {
       cancelling = true;
-      toast.update({ kind: 'progress', message: text.cancelling, actions: [] });
+      job.update({ kind: 'progress', message: text.cancelling, actions: [] });
       void sendToBackground({ type: 'xstash:cancel', jobId });
     },
   };
-  const cancellable = action === 'markdown' || action === 'notion';
-  const preview = previewOf(doc);
-  const toast = new Toast(text, { kind: 'progress', message: starting, actions: cancellable ? [cancel] : [] }, { of: preview, picture: shownPicture(target.article, preview.picture) });
+  const pictures = collectMedia(doc).length;
+  const starting: JobContent = action === 'pdf' ? { kind: 'progress', message: text.openingPdf }
+    : action === 'notion' ? { kind: 'progress', message: text.notionWorking, actions: [cancel] }
+      : { kind: 'progress', message: pictures ? text.gettingImages : text.preparing, count: pictures ? text.images(0, pictures) : undefined, part: pictures ? 0 : undefined, actions: [cancel] };
+  const job = new JobStatus(text, starting, ribbon);
   progressListeners.set(jobId, ({ step, done, total, part = total ? done / total : undefined }) => {
     if (cancelling) return;
-    const message = action === 'notion' ? (done < total ? text.notionImages(done, total) : text.notionWorking)
-      : step === 'video' ? text.packingVideo(done, total) : text.packing(done, total);
-    toast.update({ kind: 'progress', message, part });
+    if (action === 'notion') job.update({ kind: 'progress', part, ...(done < total ? { message: text.notionImages, count: text.images(done, total) } : { message: text.notionWorking }) });
+    else if (step === 'video') job.update({ kind: 'progress', part, message: text.gettingVideo, count: text.megabytes(done, total) });
+    else job.update({ kind: 'progress', part, ...(total ? { message: text.gettingImages, count: text.images(done, total) } : { message: text.preparing }) });
   });
 
-  const job: Job = { doc, text, prefs, jobId, force, retry, saveCopy: () => void runExport(action, target, { force: true }) };
+  const context: Job = { doc, text, prefs, jobId, force, retry, saveCopy: (same) => void runExport(action, target, { force: true, ribbon: same }) };
   try {
-    const outcome = await { markdown: download, pdf: openPdf, notion: saveToNotion }[action](job);
+    const { kept, ...outcome } = await { markdown: download, pdf: openPdf, notion: saveToNotion }[action](context);
     progressListeners.delete(jobId);
-    toast.update(outcome);
+    if (kept) markKept(target.id);
+    job.update(outcome);
   } catch (error) {
-    console.error('[XStash] export failed', action, error);
-    toast.update({ kind: 'error', message: text.exportFailed, actions: [retry] });
+    console.error('[Postkeep] export failed', action, error);
+    job.update({ kind: 'error', message: text.exportFailed, actions: [retry] });
   } finally {
     progressListeners.delete(jobId);
     running.delete(key);

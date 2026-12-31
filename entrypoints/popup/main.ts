@@ -2,17 +2,19 @@ import { browser } from 'wxt/browser';
 import { pageText, resolveLanguage, type Language } from '@/lib/i18n';
 import { isDetailPath } from '@/lib/ids';
 import { sendToBackground, type PageAction, type PageInfoReply, type PageRequest } from '@/lib/messages';
+import { askToWrite, canPickFolder, folderState, getFolder, pickFolder, setFolder } from '@/lib/folder';
 import type { FilenameStyle } from '@/lib/naming';
 import type { NotionTarget } from '@/lib/notion/client';
 import {
   disconnectNotion, getSettings, setSettings, parseNotionId, resolveExportFormats, PRIVACY_CONSENT_VERSION,
   type ExportFormat, type Settings,
 } from '@/lib/settings';
-import { fillTile, GEAR, ribbon } from '@/lib/ui/parts';
+import { choice, GEAR, GLOBE, iconFor, ICONS, ribbon } from '@/lib/ui/parts';
 import { COPY, type PopupCopy } from './copy';
+import { guidePicture, type GuideStep } from './guide';
 
-type View = 'welcome' | 'export' | 'settings';
-/** Texts without parameters, which the page can name in `data-i18n`. `threadHint` is shared with the menu on X. */
+type View = 'welcome' | 'export' | 'settings' | 'folder';
+/** Texts without parameters, which the page can name in `data-i18n`. */
 type TextKey = { [K in keyof PopupCopy]: PopupCopy[K] extends string ? K : never }[keyof PopupCopy];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,18 +29,20 @@ let settingUp = false;
 let moving = false;
 /** Where the token can save to, as last seen in Notion. */
 let places: NotionTarget[] = [];
+/** The folder the user chose for posts, and whether Postkeep can write there now. */
+let folder: { handle: FileSystemDirectoryHandle; state: 'ready' | 'permission' | 'gone' } | undefined;
 let tab: { id?: number; url?: string } | undefined;
 const t = () => COPY[language];
 
 const isConnected = () => !!settings.notionToken && !!(settings.notionParentPageId || settings.notionDbId);
 const hasConsent = () => settings.privacyConsentVersion === PRIVACY_CONSENT_VERSION;
 
-function setFeedback(id: string, message = '', kind: 'ok' | 'warning' | 'error' = 'ok'): void {
+function setFeedback(id: string, message = '', kind: 'ok' | 'error' = 'ok'): void {
   const el = $(id);
   el.textContent = message;
   el.hidden = !message;
   el.classList.toggle('error', kind === 'error');
-  el.classList.toggle('warning', kind === 'warning');
+  if (id === 'notionFeedback') $('restart').hidden = message !== t().notAnswering;
 }
 
 // Views ---------------------------------------------------------------------------------
@@ -46,8 +50,7 @@ function setFeedback(id: string, message = '', kind: 'ok' | 'warning' | 'error' 
 function applyLanguage(next: Language): void {
   language = next;
   document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
-  const shared = pageText(next);
-  for (const el of all('[data-i18n]')) el.textContent = el.dataset.i18n === 'threadHint' ? shared.threadHint : t()[el.dataset.i18n as TextKey];
+  for (const el of all('[data-i18n]')) el.textContent = t()[el.dataset.i18n as TextKey];
   for (const list of all('.points')) {
     list.replaceChildren(...t().privacyPoints.map(([about, rest]) => {
       const item = document.createElement('li');
@@ -55,30 +58,27 @@ function applyLanguage(next: Language): void {
       return item;
     }));
   }
-  for (const button of all<HTMLButtonElement>('.tiles button')) {
-    const to = button.dataset.export as ExportFormat;
-    fillTile(button, to, shared[to], shared[`${to}Desc`]);
-    button.title = shared[`${to}Desc`];
+  for (const el of all('.guide')) el.innerHTML = guidePicture(el.dataset.guide as GuideStep, next);
+  // Named in the other language, so that whoever needs it can read it.
+  for (const button of all<HTMLButtonElement>('.language')) {
+    button.innerHTML = GLOBE;
+    button.append(next === 'zh' ? 'English' : '中文');
+    button.lang = next === 'zh' ? 'en' : 'zh-CN';
   }
-  for (const button of all<HTMLButtonElement>('[data-language]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.language === next));
-  }
-  if (view === 'settings') $('heading').textContent = t().settings;
-  $('openSettings').title = t().settings;
-  $('openSettings').setAttribute('aria-label', t().settings);
+  $('openSettings').innerHTML = GEAR;
+  $('openSettings').append(t().settings);
+  $('closeSettings').title = t().back;
   $('closeSettings').setAttribute('aria-label', t().back);
+  $('closeFolder').title = t().back;
+  $('closeFolder').setAttribute('aria-label', t().back);
   resetDisconnect();
   renderNotion();
+  renderFolder();
 }
 
 function show(next: View): void {
   view = next;
-  for (const id of ['welcome', 'export', 'settings'] as const) $(id).hidden = id !== next;
-  $('openSettings').hidden = next !== 'export';
-  $('language').hidden = next === 'export';
-  $('closeSettings').hidden = next !== 'settings';
-  $('logo').hidden = next === 'settings';
-  $('heading').textContent = next === 'settings' ? t().settings : 'XStash';
+  for (const id of ['welcome', 'export', 'settings', 'folder'] as const) $(id).hidden = id !== next;
   if (next === 'export') void renderExport();
   window.scrollTo(0, 0);
 }
@@ -87,7 +87,7 @@ function renderNotion(): void {
   const wanted = $<HTMLInputElement>('notionToggle').checked;
   const connected = isConnected();
   const choosing = moving || (!!settings.notionToken && !connected);
-  $('notionState').textContent = connected ? t().notionOn : '';
+  $('notionState').textContent = connected ? t().notionOn : t().notionOff;
   $('notionForm').hidden = !wanted || !!settings.notionToken;
   $('notionPlace').hidden = !wanted || !choosing;
   $('notionConnected').hidden = !connected || moving;
@@ -119,13 +119,14 @@ function renderSettings(): void {
   $<HTMLInputElement>('token').value = '';
   $<HTMLInputElement>('link').value = '';
   renderNotion();
+  renderFolder();
 }
 
 // Export view ---------------------------------------------------------------------------
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** `undefined` means that XStash is not running on that page. */
+/** `undefined` means that Postkeep is not running on that page. */
 async function askTab<T>(id: number | undefined, request: PageRequest): Promise<T | null | undefined> {
   if (id === undefined) return undefined;
   try { return await browser.tabs.sendMessage(id, request) as T; } catch { return undefined; } // no content script there
@@ -140,26 +141,28 @@ const WHERE = `<svg viewBox="0 0 24 24"><path d="M4 11.5C4 7.9 7.1 5 11 5h2c3.9 
   <svg viewBox="0 0 24 24"><path d="M12 15V4.5m0 0L8 8.5m4-4 4 4M5 14v3.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V14"/></svg>
   <span class="ours"><svg viewBox="0 0 24 24"><path d="M8.7 3.7H16a2.9 2.9 0 0 1 2.9 2.9v10.6"/><path fill="currentColor" stroke="none" d="M6.4 7h6.7a2.2 2.2 0 0 1 2.2 2.2v11.2a1 1 0 0 1-1.55.84l-4-2.64-4 2.64A1 1 0 0 1 4.2 20.4V9.2A2.2 2.2 0 0 1 6.4 7z"/></svg></span>`;
 
-/** The first action is the main one. `where` also shows which button on X to look for. */
-function showEmpty(title: string, text: string, { where = false } = {}, ...actions: { label: string; run: () => void }[]): void {
+/** What can be done next stands on the bookmark. `where` also shows which button on X to look for. */
+function showEmpty(title: string, text: string, { where = false, busy = false } = {}, ...actions: { label: string; run: () => void }[]): void {
   $('post').hidden = true;
+  $('threadRow').hidden = true;
   $('empty').hidden = false;
+  $('contents').textContent = '';
   $('emptyTitle').textContent = title;
   $('emptyText').textContent = text;
   $('emptyWhere').innerHTML = where ? WHERE : '';
-  $('emptyActions').hidden = !actions.length;
-  $('emptyActions').replaceChildren(...actions.map(({ label, run }, i) => {
-    const button = Object.assign(document.createElement('button'), { type: 'button', className: i ? '' : 'primary', textContent: label });
+  $('emptyRibbon').toggleAttribute('data-busy', busy);
+  $('emptyActions').replaceChildren(...actions.map(({ label, run }) => {
+    const button = choice(document.createElement('button'), label);
     button.addEventListener('click', run);
     return button;
   }));
 }
 
-/** X pages opened before XStash was installed or updated: it cannot work there until they are reloaded. */
+/** X pages opened before Postkeep was installed or updated: it cannot work there until they are reloaded. */
 async function findStaleTabs(): Promise<number[]> {
   const tabs = await browser.tabs.query({ url: ['*://x.com/*', '*://twitter.com/*'] });
   const stale = await Promise.all(tabs.filter(({ id, discarded }) => id !== undefined && !discarded).map(async ({ id }) => {
-    // A page that is slow to answer is running XStash, so it does not count.
+    // A page that is slow to answer is running Postkeep, so it does not count.
     const answer = await Promise.race([askTab<PageInfoReply>(id, { type: 'xstash:page-info', thread: false }), pause(1000).then(() => null)]);
     return answer === undefined ? id! : null;
   }));
@@ -174,14 +177,14 @@ async function renderExport(): Promise<void> {
   const outdated = () => current !== rendering || view !== 'export';
   setFeedback('exportFeedback');
   [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  // Only X tabs expose their address to XStash; everything else reads as undefined.
+  // Only X tabs expose their address to Postkeep; everything else reads as undefined.
   const url = tab?.url && /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//.test(tab.url) ? new URL(tab.url) : null;
   const openX = { label: t().openX, run: () => { void browser.tabs.create({ url: 'https://x.com/' }); } };
   if (!url) {
     showEmpty(t().readyTitle, t().readyText, { where: true }, openX);
     const stale = await findStaleTabs();
     if (outdated() || !stale.length) return;
-    showEmpty(t().readyTitle, t().readyText, { where: true }, {
+    showEmpty(t().readyTitle, t().staleText, { where: true }, {
       label: t().reloadTabs(stale.length),
       run: () => {
         void Promise.allSettled(stale.map((id) => browser.tabs.reload(id))).then(() => {
@@ -200,7 +203,7 @@ async function renderExport(): Promise<void> {
   for (let tries = 0; info && 'loading' in info; tries += 1) {
     if (outdated()) return;
     if (tries === LOADING_TRIES) { showEmpty(t().unreadableTitle, t().unreadableText, {}, reload); return; }
-    if (!tries) showEmpty(t().loadingTitle, t().loadingText);
+    if (!tries) showEmpty(t().loadingTitle, t().loadingText, { busy: true });
     await pause(500);
     info = await ask();
   }
@@ -209,7 +212,7 @@ async function renderExport(): Promise<void> {
     showEmpty(t().reloadTitle, t().reloadText, {}, reload);
     return;
   }
-  if (info === null) { showEmpty(t().notDetailTitle, t().notDetailText); return; }
+  if (info === null) { showEmpty(t().notDetailTitle, t().notDetailText, { where: true }); return; }
 
   const formats = resolveExportFormats(settings);
   $('empty').hidden = true;
@@ -222,8 +225,13 @@ async function renderExport(): Promise<void> {
   $('postText').textContent = text;
   $('contents').textContent = shared.contents(contents);
   $('threadRow').hidden = info.threadLength < 2;
-  $('threadLabel').textContent = shared.thread(info.threadLength);
-  for (const button of all<HTMLButtonElement>('[data-export]')) button.hidden = !formats.includes(button.dataset.export as ExportFormat);
+  $('threadLabel').textContent = shared.thread;
+  $('threadHint').textContent = shared.threadHint(info.threadLength);
+  for (const button of all<HTMLButtonElement>('[data-export]')) {
+    const to = button.dataset.export as ExportFormat;
+    choice(button, shared.formats(contents)[to], { icon: iconFor(to, contents), hint: shared.formatNotes(contents)[to] });
+    button.hidden = !formats.includes(to);
+  }
 }
 
 /** Half-second waits before a post counts as unreadable. */
@@ -245,7 +253,7 @@ for (const button of all<HTMLButtonElement>('[data-export]')) {
 // Settings view: each control saves by itself -----------------------------------------------
 
 async function save(patch: Partial<Settings>): Promise<boolean> {
-  const ok = await setSettings(patch).then(() => true, (error) => { console.error('[XStash] settings save failed', error); return false; });
+  const ok = await setSettings(patch).then(() => true, (error) => { console.error('[Postkeep] settings save failed', error); return false; });
   if (ok) settings = await getSettings();
   setFeedback('saveError', ok ? '' : t().saveError, 'error');
   return ok;
@@ -259,6 +267,7 @@ for (const input of all<HTMLInputElement>('input[name="format"]')) {
   input.addEventListener('change', () => {
     moving = false;
     setFeedback('notionFeedback');
+    setTimeout(renderFolder); // once it is clear whether this format may be switched off
     if (input.value === 'notion' && !isConnected()) { // nothing to save until the connection is verified
       void remember(input.checked);
       if (!input.checked && settings.notionToken) void cancelSetup();
@@ -291,7 +300,8 @@ function failureMessage(error: string): string {
   switch (error) {
     case 'invalid-token': return t().invalidToken;
     case 'parent-inaccessible': return t().accessError;
-    case 'network-error': case 'no-response': return t().notionNetworkError;
+    case 'network-error': return t().notionNetworkError;
+    case 'no-response': case 'reloaded': return t().notAnswering;
     default: return t().notionServiceError;
   }
 }
@@ -332,8 +342,9 @@ const obviousPlace = (found: NotionTarget[]) => found.find(({ databaseId }) => d
 $<HTMLFormElement>('notionForm').addEventListener('submit', (event) => {
   event.preventDefault();
   const field = $<HTMLInputElement>('token');
-  const token = field.value.trim();
+  const token = field.value.replace(/[\s\p{Cf}]/gu, ''); // also the invisible characters that come along when copying
   if (!token) { fail(field, t().tokenRequired); return; }
+  if (!/^[\x21-\x7e]+$/.test(token)) { fail(field, t().invalidToken); return; } // cannot even be sent
   void whileBusy($<HTMLButtonElement>('connect'), async () => {
     const result = await sendToBackground({ type: 'xstash:notion-targets', token });
     if ('error' in result) { fail(field, failureMessage(result.error)); return; }
@@ -389,7 +400,16 @@ $('cancelPlace').addEventListener('click', () => {
 for (const id of ['token', 'link']) {
   $(id).addEventListener('input', () => { $(id).removeAttribute('aria-invalid'); setFeedback('notionFeedback'); renderPlace(); });
 }
-for (const link of all('.notion-link')) link.addEventListener('click', () => void remember(true));
+for (const link of all<HTMLAnchorElement>('.notion-link')) {
+  link.addEventListener('click', (event) => {
+    void remember(true);
+    if (document.body.classList.contains('tab')) return;
+    // The popup closes as soon as Notion opens, so leave the steps in a tab right before it.
+    event.preventDefault();
+    void browser.tabs.create({ url: browser.runtime.getURL('/popup.html?view=settings'), active: false }).then(() => browser.tabs.create({ url: link.href }));
+  });
+}
+$('restart').addEventListener('click', () => browser.runtime.reload());
 
 $('check').addEventListener('click', () => void whileBusy($<HTMLButtonElement>('check'), async () => {
   const { notionToken, notionDbId, notionParentPageId } = settings;
@@ -432,20 +452,111 @@ $('revoke').addEventListener('click', async () => {
   if (await save({ privacyConsentVersion: undefined })) show('welcome');
 });
 
+// Where files go ------------------------------------------------------------------------------
+
+const FOLDER_PAGE = '/popup.html?view=folder';
+
+async function readFolder(): Promise<void> {
+  const handle = await getFolder().catch(() => undefined);
+  folder = handle && { handle, state: await folderState(handle).catch(() => 'permission' as const) };
+  renderFolder();
+}
+
+/** The row in the settings, and the page with the steps. */
+function renderFolder(): void {
+  const name = folder?.handle.name ?? '';
+  $('saveToArea').hidden = !$<HTMLInputElement>('folderToggle').checked || (!folder && !canPickFolder());
+  const gone = folder?.state === 'gone', done = folder?.state === 'ready';
+  setFeedback('folderLost', !folder || done ? '' : gone ? t().folderGone(name) : t().folderLost(name), 'error');
+  $('allowFolder').hidden = !folder || done;
+  $('allowFolder').textContent = gone ? t().pick : t().allowFolder;
+  $('saveTo').replaceChildren(...[['downloads', t().downloads], ...(folder ? [['folder', name]] : []), ['choose', folder ? t().chooseOther : t().chooseFolder]]
+    .map(([value, textContent]) => Object.assign(document.createElement('option'), { value, textContent })));
+  $<HTMLSelectElement>('saveTo').value = folder ? 'folder' : 'downloads';
+
+  const picked = !!folder && !gone;
+  $('folderNow').textContent = !folder ? t().folderUnset : gone ? t().folderGone(name) : done ? t().folderSet(name) : t().folderHalf(name);
+  $('folderSteps').hidden = done;
+  $('folderStep1Text').textContent = picked ? t().folderPicked(name) : t().folderStep1Text;
+  $('pickFolder').textContent = picked ? t().pickAgain : t().pick;
+  $('pickFolder').classList.toggle('primary', !picked);
+  $('keepFolder').classList.toggle('primary', picked);
+  $<HTMLButtonElement>('keepFolder').disabled = !picked;
+  $('otherFolder').hidden = !done;
+  $('useDownloads').hidden = !folder;
+}
+
+function openFolderPage(): void {
+  if (document.body.classList.contains('tab')) show('folder');
+  else void browser.tabs.create({ url: browser.runtime.getURL(FOLDER_PAGE as never) });
+}
+
+/** Chrome tells whether it will remember the folder only once this page has been left. The background brings it back. */
+const reopen = () => sendToBackground({ type: 'xstash:reopen' });
+
+/** While another Postkeep tab is open, Chrome keeps even a permission that will not last, so nobody could tell. */
+async function alone(): Promise<boolean> {
+  setFeedback('folderFeedback');
+  const tabs = await browser.runtime.getContexts({ contextTypes: ['TAB'] });
+  if (tabs.length > 1) setFeedback('folderFeedback', t().folderTabs, 'error');
+  return tabs.length <= 1;
+}
+
+async function chooseFolder(): Promise<void> {
+  try {
+    if (!await alone()) return;
+    const picked = await pickFolder();
+    if (!picked) return;
+    await setFolder(picked);
+    await reopen();
+  } catch (error) {
+    console.error('[Postkeep] could not choose a folder', error);
+    setFeedback('folderFeedback', t().folderError, 'error');
+  }
+}
+async function useDownloads(): Promise<void> {
+  await setFolder(undefined);
+  await readFolder();
+}
+
+$('saveTo').addEventListener('change', () => {
+  const { value } = $<HTMLSelectElement>('saveTo');
+  renderFolder(); // choosing a folder takes more than this; until then nothing has changed
+  if (value === 'downloads') void useDownloads();
+  else if (value === 'choose') openFolderPage();
+});
+$('allowFolder').addEventListener('click', openFolderPage);
+for (const id of ['pickFolder', 'otherFolder']) $(id).addEventListener('click', () => void chooseFolder());
+$('useDownloads').addEventListener('click', () => { setFeedback('folderFeedback'); void useDownloads(); });
+$('keepFolder').addEventListener('click', async () => {
+  if (!await alone()) return;
+  const allowed = await askToWrite(folder!.handle).catch(() => false);
+  if (!allowed) { setFeedback('folderFeedback', t().folderAgain, 'error'); return; }
+  sessionStorage.setItem('asked', '1');
+  await reopen();
+});
+$('closeFolder').addEventListener('click', () => { renderSettings(); show('settings'); });
+
 // Header and first run ----------------------------------------------------------------------
 
-$('openSettings').innerHTML = GEAR;
+for (const el of all('.ribbon')) ribbon(el);
 $('welcome').querySelector('.where')!.innerHTML = WHERE;
-$('welcome').querySelector('.sheet')!.append(ribbon());
+// What the bookmark looks like on X; here it is only a picture.
+$('welcome').querySelector('.choices')!.append(...(['markdown', 'pdf', 'notion'] as const).map((format) =>
+  Object.assign(document.createElement('div'), { className: 'choice', innerHTML: `${ICONS[format]}<span>${format === 'markdown' ? '<b data-i18n="folder"></b>' : `<b>${{ pdf: 'PDF', notion: 'Notion' }[format]}</b>`}</span>` })));
 
-for (const button of all<HTMLButtonElement>('[data-language]')) {
+function chooseLanguage(next: Language): void {
+  applyLanguage(next);
+  settings.uiLanguage = next;
+  void setSettings({ uiLanguage: next });
+}
+for (const button of all('.language')) {
   button.addEventListener('click', () => {
-    applyLanguage(button.dataset.language as Language);
-    settings.uiLanguage = language;
-    void setSettings({ uiLanguage: language });
+    chooseLanguage(language === 'zh' ? 'en' : 'zh');
     if (view === 'export') void renderExport();
   });
 }
+for (const row of all('[data-format]')) row.insertAdjacentHTML('afterbegin', ICONS[row.dataset.format as ExportFormat]);
 $('openSettings').addEventListener('click', () => { renderSettings(); setFeedback('notionFeedback'); show('settings'); });
 $('closeSettings').addEventListener('click', () => { void remember(false); show('export'); });
 
@@ -461,13 +572,22 @@ $('enable').addEventListener('click', async () => {
 });
 
 async function init(): Promise<void> {
+  const folderRead = readFolder();
   settings = await getSettings();
   settingUp = !isConnected() && !!(await browser.storage.session.get('notionSetup').catch(() => ({}) as Record<string, unknown>)).notionSetup;
   renderSettings();
   applyLanguage(resolveLanguage(settings.uiLanguage));
   const requested = new URLSearchParams(location.search).get('view');
   document.body.classList.toggle('tab', requested !== null); // opened as a full page, not from the toolbar
+  if (settingUp && requested !== null) document.title = t().guideTitle; // to be found again among other tabs
+  if (requested === 'folder') {
+    await folderRead;
+    document.title = t().folderPageTitle;
+    if (sessionStorage.getItem('asked') && folder?.state === 'permission') setFeedback('folderFeedback', t().folderAgain, 'error');
+    sessionStorage.removeItem('asked');
+  }
   if (!hasConsent()) show('welcome');
+  else if (requested === 'folder') show('folder');
   else show(requested === 'settings' || settingUp ? 'settings' : 'export');
 }
 

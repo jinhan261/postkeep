@@ -3,6 +3,7 @@ import { downloadMarkdown } from '@/lib/download';
 import { createPdfJob } from '@/lib/pdf-job';
 import { findNotionTargets, runNotionExport, validateNotionConnection } from '@/lib/notion/client';
 import type { BackgroundRequest, ProgressMessage } from '@/lib/messages';
+import { wait } from '@/lib/net';
 import { needsNewConsent, restrictLocalSettingsAccess } from '@/lib/settings';
 
 type Sender = Browser.runtime.MessageSender;
@@ -26,6 +27,18 @@ async function openTab(path: string, sender: Sender): Promise<{ ok: boolean }> {
     url: browser.runtime.getURL(path as never),
     ...(sender.tab ? { index: sender.tab.index + 1, openerTabId: sender.tab.id } : {}),
   });
+  return { ok: true };
+}
+
+/**
+ * Chrome offers “Allow on every visit” only for a folder that was picked on an earlier visit, and a visit ends
+ * when the last tab of the extension is closed or shows something else. So leave the page and come back.
+ */
+async function reopen(id: number | undefined): Promise<{ ok: boolean }> {
+  if (id === undefined) return { ok: false };
+  await browser.tabs.update(id, { url: 'about:blank' });
+  await wait(200);
+  await browser.tabs.update(id, { url: browser.runtime.getURL('/popup.html?view=folder' as never) });
   return { ok: true };
 }
 
@@ -53,7 +66,9 @@ function handle(request: BackgroundRequest, sender: Sender): Promise<unknown> | 
     case 'xstash:show-download':
       return Promise.resolve({ ok: (browser.downloads.show(request.id), true) });
     case 'xstash:open-settings':
-      return openTab('/popup.html?view=settings', sender);
+      return openTab(`/popup.html?view=${request.view ?? 'settings'}`, sender);
+    case 'xstash:reopen':
+      return reopen(sender.tab?.id);
     default:
       return undefined;
   }
@@ -75,7 +90,7 @@ export default defineBackground(() => {
     // Reply through sendResponse and keep the channel open. Returning the promise itself
     // only works from Chrome 148.
     reply.then(sendResponse, (error) => {
-      console.error('[XStash] request failed', message.type, error);
+      console.error('[Postkeep] request failed', message.type, error);
       sendResponse(undefined);
     });
     return true;

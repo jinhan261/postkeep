@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { buildMarkdownBundle, VIDEO_BUDGET, type BundleProgress } from './zip';
+import { buildMarkdownBundle, zipBundle, VIDEO_BUDGET, type Bundle, type BundleProgress } from './bundle';
 import type { ImageFetcher, VideoFetcher } from './net';
 import type { Document } from './model';
 
@@ -16,21 +16,22 @@ function docWithImages(...ids: string[]): Document {
 }
 const fetchFake: ImageFetcher = async (url) => ({ bytes: new TextEncoder().encode('IMG:' + url), mime: 'image/png' });
 const noVideo: VideoFetcher = async () => { throw new Error('no video expected'); };
-const open = async (blob: Blob) => JSZip.loadAsync(await blob.arrayBuffer());
+const paths = ({ files }: Bundle) => files.map(({ path }) => path);
+const read = ({ files }: Bundle, path: string) => files.find((file) => file.path === path)!.blob.text();
 
 describe('buildMarkdownBundle', () => {
   it('returns a plain .md when there are no images', async () => {
     const bundle = await buildMarkdownBundle(docWithImages(), fetchFake, noVideo);
-    expect(bundle).toMatchObject({ filename: 'hello.md', total: 0, missing: 0 });
-    expect(await bundle.blob.text()).toContain('hello');
+    expect(bundle).toMatchObject({ name: 'hello', total: 0, missing: 0 });
+    expect(paths(bundle)).toEqual(['hello.md']);
+    expect(await read(bundle, 'hello.md')).toContain('hello');
   });
 
-  it('nests md + images under a same-named folder; md references local paths', async () => {
+  it('puts the text first and the images beside it; the text references local paths', async () => {
     const bundle = await buildMarkdownBundle(docWithImages('AAA', 'BBB'), fetchFake, noVideo);
-    expect(bundle).toMatchObject({ filename: 'hello.zip', total: 2, missing: 0 });
-    const zip = await open(bundle.blob);
-    expect(Object.keys(zip.files)).toEqual(expect.arrayContaining(['hello/hello.md', 'hello/images/AAA.png', 'hello/images/BBB.png']));
-    const md = await zip.file('hello/hello.md')!.async('string');
+    expect(bundle).toMatchObject({ name: 'hello', total: 2, missing: 0 });
+    expect(paths(bundle)).toEqual(['hello.md', 'images/AAA.png', 'images/BBB.png']);
+    const md = await read(bundle, 'hello.md');
     expect(md).toContain('![](images/AAA.png)');
     expect(md).not.toContain('pbs.twimg.com');
   });
@@ -39,8 +40,8 @@ describe('buildMarkdownBundle', () => {
     const doc = docWithImages('AAA', 'BBB');
     const before = structuredClone(doc);
     const bundle = await buildMarkdownBundle(doc, async (url) => (url.includes('AAA') ? fetchFake(url) : null), noVideo, { baseName: 'custom' });
-    expect(bundle).toMatchObject({ filename: 'custom.zip', total: 2, missing: 1 });
-    const md = await (await open(bundle.blob)).file('custom/custom.md')!.async('string');
+    expect(bundle).toMatchObject({ name: 'custom', total: 2, missing: 1 });
+    const md = await read(bundle, 'custom.md');
     expect(md).toContain('https://pbs.twimg.com/media/BBB');
     expect(doc).toEqual(before);
   });
@@ -53,7 +54,7 @@ describe('buildMarkdownBundle', () => {
       return fetchFake(url);
     }, noVideo, { signal: job.signal });
     expect(bundle).toMatchObject({ total: 12, missing: 6 });
-    expect(await (await open(bundle.blob)).file('hello/hello.md')!.async('string')).toContain('https://pbs.twimg.com/media/I11');
+    expect(await read(bundle, 'hello.md')).toContain('https://pbs.twimg.com/media/I11');
   });
 
   it('downloads several images at once, each only one time, and reports progress', async () => {
@@ -73,6 +74,12 @@ describe('buildMarkdownBundle', () => {
     expect(progress.at(-1)).toBe(12);
   });
 
+  it('can go into one ZIP, with the folder in it', async () => {
+    const zip = await JSZip.loadAsync(await (await zipBundle(await buildMarkdownBundle(docWithImages('AAA'), fetchFake, noVideo))).arrayBuffer());
+    expect(Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name)).toEqual(['hello/hello.md', 'hello/images/AAA.png']);
+    expect(await zip.file('hello/images/AAA.png')!.async('string')).toMatch(/^IMG:/);
+  });
+
   describe('with videos', () => {
     const still = (id: string) => `https://pbs.twimg.com/amplify_video_thumb/${id}/img/still${id}.jpg?format=jpg&name=orig`;
     const file = (id: string, quality = 'high') => `https://video.twimg.com/amplify_video/${id}/${quality}${id}.mp4?tag=29`;
@@ -84,17 +91,15 @@ describe('buildMarkdownBundle', () => {
     };
     const fetchVideo: VideoFetcher = async ([url], { onProgress }) => { onProgress?.(3, 9); return new Blob([`VIDEO:${url}`]); };
 
-    it('puts the file in the zip, plays it in the text, and leaves out its still', async () => {
+    it('puts the file beside the text, plays it there, and leaves out its still', async () => {
       const doc = withVideos('1');
       doc.blocks.push({ type: 'tweet_ref', handle: 'bob', url: 'https://x.com/bob/status/2', text: 'Theirs', media: [video('2')] });
       const steps: BundleProgress[] = [];
       const bundle = await buildMarkdownBundle(doc, fetchFake, fetchVideo, { onProgress: (progress) => steps.push(progress) });
-      expect(bundle).toMatchObject({ filename: 'hello.zip', total: 1, missing: 0, missingVideos: 0 });
-      const zip = await open(bundle.blob);
-      expect(Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name).sort())
-        .toEqual(['hello/hello.md', 'hello/images/AAA.png', 'hello/videos/high1.mp4', 'hello/videos/high2.mp4']);
-      expect(await zip.file('hello/videos/high1.mp4')!.async('string')).toBe(`VIDEO:${file('1')}`);
-      const md = await zip.file('hello/hello.md')!.async('string');
+      expect(bundle).toMatchObject({ name: 'hello', total: 1, missing: 0, missingVideos: 0 });
+      expect(paths(bundle)).toEqual(['hello.md', 'videos/high1.mp4', 'videos/high2.mp4', 'images/AAA.png']);
+      expect(await read(bundle, 'videos/high1.mp4')).toBe(`VIDEO:${file('1')}`);
+      const md = await read(bundle, 'hello.md');
       expect(md).toContain('![视频/GIF](videos/high1.mp4)\n\n[▶ 视频/GIF](videos/high1.mp4)');
       expect(md).toContain('> ![视频/GIF](videos/high2.mp4)');
       expect(md).not.toContain('twimg.com');
@@ -107,7 +112,7 @@ describe('buildMarkdownBundle', () => {
     it('keeps the still and the link of a video that did not arrive, and counts it', async () => {
       const bundle = await buildMarkdownBundle(withVideos('1', '2'), fetchFake, async (variants, options) => (variants[0].includes('/1/') ? null : fetchVideo(variants, options)));
       expect(bundle).toMatchObject({ total: 2, missing: 0, missingVideos: 1 });
-      const md = await (await open(bundle.blob)).file('hello/hello.md')!.async('string');
+      const md = await read(bundle, 'hello.md');
       expect(md).toContain(`![](images/still1.png)\n\n[▶ 视频/GIF](${file('1')})`);
       expect(md).toContain('(videos/high2.mp4)');
     });

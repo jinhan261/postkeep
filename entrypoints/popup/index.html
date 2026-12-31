@@ -5,28 +5,23 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="/icon/32.png" />
     <link rel="stylesheet" href="./style.css" />
-    <title>XStash</title>
+    <title>Postkeep</title>
   </head>
   <body>
-    <header>
-      <img id="logo" src="/icon/96.png" alt="" width="24" height="24" />
-      <button type="button" class="icon-button" id="closeSettings" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>
-      </button>
-      <h1 id="heading">XStash</h1>
-      <div class="language" id="language" role="group" aria-label="Language / 语言">
-        <button type="button" data-language="zh" lang="zh-CN">中文</button>
-        <button type="button" data-language="en" lang="en">English</button>
-      </div>
-      <button type="button" class="icon-button" id="openSettings" hidden></button>
-    </header>
-
-    <!-- First run: see where the button is, read the disclosure, agree. -->
+    <!-- First run: see what will happen on X, read the disclosure, agree. -->
     <main id="welcome" hidden>
-      <section class="sheet marked">
-        <h2 data-i18n="welcomeTitle"></h2>
+      <header>
+        <img src="/icon/96.png" alt="" width="24" height="24" />
+        <h1>Postkeep</h1>
+        <button type="button" class="quiet language"></button>
+      </header>
+      <section class="spread">
         <div class="where"></div>
-        <p data-i18n="welcomeLead"></p>
+        <div class="words">
+          <h2 data-i18n="welcomeTitle"></h2>
+          <p data-i18n="welcomeLead"></p>
+        </div>
+        <div class="ribbon" aria-hidden="true"><div class="choices"></div></div>
       </section>
       <h3 data-i18n="privacyTitle"></h3>
       <ul class="points"></ul>
@@ -35,61 +30,85 @@
       <button type="button" class="primary" id="enable" data-i18n="enable"></button>
     </main>
 
-    <!-- Everyday use: save the post in the current tab. -->
+    <!-- Everyday use: the page is the post in the current tab, and the bookmark over it saves it. -->
     <main id="export" hidden>
-      <section id="post" hidden>
-        <article class="sheet post" id="sheet">
+      <section class="spread" id="post" hidden>
+        <article class="words">
           <p class="author"><b id="postName"></b> <span id="postHandle"></span></p>
           <h2 id="postTitle"></h2>
           <p id="postText"></p>
         </article>
-        <p class="contents" id="contents" role="status"></p>
-        <label class="row" id="threadRow" hidden><span><b id="threadLabel"></b><small data-i18n="threadHint"></small></span><input type="checkbox" class="switch" id="thread" checked /></label>
-        <div class="tiles">
-          <button data-export="markdown"></button>
-          <button data-export="pdf"></button>
-          <button data-export="notion"></button>
+        <div class="ribbon">
+          <div class="choices">
+            <button data-export="markdown"></button>
+            <button data-export="pdf"></button>
+            <button data-export="notion"></button>
+          </div>
         </div>
       </section>
-      <section id="empty" hidden>
-        <div class="sheet">
+      <section class="spread" id="empty" hidden>
+        <div class="where" id="emptyWhere"></div>
+        <div class="words">
           <h2 id="emptyTitle"></h2>
-          <div class="where" id="emptyWhere"></div>
           <p id="emptyText"></p>
         </div>
-        <div class="actions" id="emptyActions"></div>
+        <div class="ribbon" id="emptyRibbon"><div class="choices" id="emptyActions"></div></div>
       </section>
-      <p class="feedback" id="exportFeedback" role="status" aria-live="polite" hidden></p>
+      <label class="row" id="threadRow" hidden><span><b id="threadLabel"></b><small id="threadHint"></small></span><input type="checkbox" class="switch" id="thread" checked /></label>
+      <footer>
+        <p id="contents" role="status"></p>
+        <p id="exportFeedback" role="status" aria-live="polite" hidden></p>
+        <button type="button" class="quiet language"></button>
+        <button type="button" class="quiet" id="openSettings"></button>
+      </footer>
     </main>
 
     <main id="settings" hidden>
+      <header>
+        <button type="button" class="back" id="closeSettings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>
+        </button>
+        <h1 data-i18n="settings"></h1>
+        <button type="button" class="quiet language"></button>
+      </header>
       <p class="feedback error" id="saveError" role="alert" hidden></p>
       <fieldset>
         <legend data-i18n="formatsTitle"></legend>
-        <div class="group">
-          <label class="row"><b>Markdown</b><input type="checkbox" class="switch" name="format" value="markdown" /></label>
-          <label class="row"><b>PDF</b><input type="checkbox" class="switch" name="format" value="pdf" /></label>
-          <label class="row"><b>Notion</b><small id="notionState"></small><input type="checkbox" class="switch" name="format" value="notion" id="notionToggle" /></label>
+        <label class="row format" data-format="markdown"><span><b data-i18n="folder"></b><small data-i18n="folderDesc"></small></span><input type="checkbox" class="switch" name="format" value="markdown" id="folderToggle" /></label>
+        <div class="under" id="saveToArea">
+          <label class="row" for="saveTo"><b data-i18n="saveTo"></b><select id="saveTo"></select></label>
+          <p class="feedback error" id="folderLost" hidden></p>
+          <button type="button" id="allowFolder" hidden></button>
+        </div>
+        <label class="row format" data-format="pdf"><span><b>PDF</b><small data-i18n="pdfDesc"></small></span><input type="checkbox" class="switch" name="format" value="pdf" /></label>
+        <label class="row format" data-format="notion"><span><b>Notion</b><small id="notionState"></small></span><input type="checkbox" class="switch" name="format" value="notion" id="notionToggle" /></label>
 
-          <!-- Not connected: three steps, in the order and the words of Notion's own pages. -->
+        <div class="under">
+          <!-- Not connected: three steps, in the order and the words of Notion's own pages, with pictures of them. -->
           <form id="notionForm" novalidate hidden>
             <ol class="steps">
               <li>
                 <b data-i18n="step1"></b><small data-i18n="step1Text"></small>
                 <a class="button notion-link" href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer" data-i18n="openNotion"></a>
+                <div class="guide" data-guide="create" aria-hidden="true"></div>
               </li>
-              <li><b data-i18n="step2"></b><small data-i18n="step2Text"></small></li>
+              <li>
+                <b data-i18n="step2"></b><small data-i18n="step2Text"></small>
+                <div class="guide" data-guide="access" aria-hidden="true"></div>
+              </li>
               <li>
                 <label for="token" data-i18n="step3"></label><small id="tokenHint" data-i18n="step3Text"></small>
+                <div class="guide" data-guide="token" aria-hidden="true"></div>
                 <input id="token" type="password" placeholder="ntn_..." autocomplete="off" spellcheck="false" aria-describedby="tokenHint" />
               </li>
             </ol>
             <button type="submit" class="primary" id="connect" data-i18n="connect"></button>
           </form>
-          <!-- The token works: choose where posts go, when XStash cannot tell by itself. -->
+          <!-- The token works: choose where posts go, when Postkeep cannot tell by itself. -->
           <form id="notionPlace" novalidate hidden>
             <div id="placeHelp">
               <b data-i18n="placeMissing"></b><small data-i18n="placeHelp"></small>
+              <div class="guide" data-guide="access" aria-hidden="true"></div>
               <a class="button notion-link" href="https://www.notion.so/my-integrations" target="_blank" rel="noreferrer" data-i18n="openNotion"></a>
             </div>
             <div id="placeList"><label for="place" data-i18n="placeTitle"></label><select id="place"></select></div>
@@ -103,27 +122,26 @@
             <button type="button" class="danger" id="disconnect" data-i18n="disconnect"></button>
           </div>
           <p class="feedback" id="notionFeedback" role="status" aria-live="polite" hidden></p>
+          <button type="button" id="restart" data-i18n="restart" hidden></button>
         </div>
       </fieldset>
 
       <fieldset>
         <legend data-i18n="filesTitle"></legend>
-        <div class="group">
-          <label class="row" for="filenameStyle"><b data-i18n="filename"></b>
-            <select id="filenameStyle">
-              <option value="title" data-i18n="nameTitle"></option>
-              <option value="date-title" data-i18n="nameDateTitle"></option>
-              <option value="author-title" data-i18n="nameAuthorTitle"></option>
-              <option value="date-author-title" data-i18n="nameDateAuthorTitle"></option>
-            </select>
-          </label>
-          <label class="row"><span><b data-i18n="frontmatter"></b><small data-i18n="frontmatterDesc"></small></span><input type="checkbox" class="switch" id="frontmatter" /></label>
-        </div>
+        <label class="row" for="filenameStyle"><b data-i18n="filename"></b>
+          <select id="filenameStyle">
+            <option value="title" data-i18n="nameTitle"></option>
+            <option value="date-title" data-i18n="nameDateTitle"></option>
+            <option value="author-title" data-i18n="nameAuthorTitle"></option>
+            <option value="date-author-title" data-i18n="nameDateAuthorTitle"></option>
+          </select>
+        </label>
+        <label class="row"><span><b data-i18n="frontmatter"></b><small data-i18n="frontmatterDesc"></small></span><input type="checkbox" class="switch" id="frontmatter" /></label>
       </fieldset>
 
       <section>
         <h3 data-i18n="privacyLegend"></h3>
-        <div class="group"><ul class="points"></ul></div>
+        <ul class="points"></ul>
         <p class="fine" data-i18n="disclaimer"></p>
       </section>
 
@@ -132,6 +150,34 @@
         <p class="fine" data-i18n="revokeHint"></p>
         <button type="button" class="danger wide" id="revoke" data-i18n="revoke"></button>
       </section>
+    </main>
+
+    <!-- Choosing a folder: a page of its own in a tab, because Chrome's dialog would close the popup. -->
+    <main id="folder" hidden>
+      <header>
+        <button type="button" class="back" id="closeFolder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>
+        </button>
+        <h1 data-i18n="saveTo"></h1>
+        <button type="button" class="quiet language"></button>
+      </header>
+      <p id="folderNow"></p>
+      <ol class="steps" id="folderSteps">
+        <li>
+          <b data-i18n="folderStep1"></b><small id="folderStep1Text"></small>
+          <button type="button" id="pickFolder"></button>
+        </li>
+        <li>
+          <b data-i18n="folderStep2"></b><small data-i18n="folderStep2Text"></small>
+          <div class="guide" data-guide="folder" aria-hidden="true"></div>
+          <button type="button" id="keepFolder" data-i18n="keepFolder"></button>
+        </li>
+      </ol>
+      <p class="feedback" id="folderFeedback" role="status" aria-live="polite" hidden></p>
+      <div class="buttons">
+        <button type="button" id="otherFolder" data-i18n="otherFolder"></button>
+        <button type="button" id="useDownloads" data-i18n="useDownloads"></button>
+      </div>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

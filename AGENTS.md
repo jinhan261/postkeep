@@ -1,12 +1,17 @@
-# XStash development guide
+# Postkeep development guide
 
 ## Project scope
 
-XStash is a local Chrome MV3 extension built with WXT and TypeScript. On an X
-tweet or Article detail page, it injects an export menu for Markdown/ZIP, PDF,
+Postkeep is a local Chrome MV3 extension built with WXT and TypeScript. On an X
+tweet or Article detail page, it injects an export menu for a Markdown folder, PDF,
 and Notion. There is no backend.
 
-Export targets are Markdown/ZIP, PDF, and Notion. An author's
+It was called XStash until December 2026. The new name is for everything people read. Internal
+names keep the old one (`xstash:` messages, `xstash-` classes, the IndexedDB database, `XSTASH_`
+variables), because the database holds a user's chosen folder. An `XStash Archive` in Notion
+must go on being recognised (`isArchive` in `lib/notion/client.ts`).
+
+Export targets are a Markdown folder, PDF, and Notion. An author's
 own thread can be exported from posts X has already loaded. Timeline-wide capture
 and OAuth are not implemented.
 Chrome Web Store packaging and listing assets exist, but actual account
@@ -43,22 +48,44 @@ submission remains external. Do not expand the feature scope unless requested.
   user chooses to retry or continue; never decide for them.
 - A thread shares its URL with its first post. Notion must not treat a saved single
   post, or a shorter thread, as the whole one (`holdsAll` in `lib/notion/client.ts`).
-- Files are bundled in the offscreen page (`entrypoints/offscreen`) and passed on
+- Files are fetched in the offscreen page (`entrypoints/offscreen`) and passed on
   as blob: URLs. Do not send file bytes through messages (64 MiB limit).
+- A post with media is saved as a folder, not a ZIP: the owner asked for that. Only when
+  Chrome asks where to save every file does it become one ZIP (`lib/download.ts`). Never
+  mix two exports in one folder, and leave nothing behind when one of the files fails.
+- The user may choose another folder (`lib/folder.ts`). `chrome.downloads` cannot write there,
+  so the offscreen page does. Chrome asks whether to remember a folder only on a new visit and
+  with no other Postkeep tab open; that is why the page with the steps leaves and comes back
+  (`xstash:reopen`). When the folder cannot be used, save to the downloads and say why.
+- The option is called after what the post gives, "Folder" or "Markdown file" (`formats`
+  in `lib/i18n.ts`); its id stays `markdown`.
 - Notion work and downloads belong in the background service worker. Answer
   messages with `sendResponse` and `return true`; returning a promise from the
   listener works only from Chrome 148. Keep page-world code free of extension APIs.
 - Fixed text in the UI and in exported files lives in `lib/i18n.ts` and
   `entrypoints/popup/copy.ts`. Add both languages.
-- The interface is one idea: the post is a page, and keeping it puts a bookmark in it.
-  Green (`--kept`) belongs to that bookmark and to X's button while it is in use; it
-  comes down with the progress. Amber is kept but incomplete, red is failed. Buttons,
-  switches and links are ink. Each screen has at most one solid button.
-- Tokens and shared parts (page, bookmark, tiles, switch) live in `lib/ui/shared.css`
-  and `lib/ui/parts.ts`. The menu, toast, popup and PDF page all use them; do not
-  restyle one alone. Post text is set in `--font-page`, everything else in `--font-ui`.
-- A preview may show only a picture that X's page has already loaded (`shownPicture`).
-  The popup shows text only. The privacy policy says images are fetched for exports.
+- The interface is one idea: the logo's bookmark. It is pulled out from behind the button
+  on X, or hangs over the edge of the popup and the PDF page, and whatever can be done
+  stands on it: the formats, the progress, the result. The post is the page it marks.
+- Colors are black, white and neutral grey. The one accent, orange, means "kept": the second
+  bookmark fills with it (`--part`), and the button of a saved post has it. Do not use it for
+  buttons, switches or decoration. Red marks a failure. Green was turned down by the owner
+  twice, as grey-green surfaces and as a bright green bookmark, and then in the icon too:
+  that is now a white and an orange bookmark on graphite. Do not bring green back.
+- File and folder names carry no punctuation, except inside a word (GPT-5.6, 100%). The owner
+  asked for this; `withoutPunctuation()` in `lib/naming.ts` does it. Titles inside a file and in
+  Notion keep theirs.
+- Settings are plain rows grouped by distance, without cards or tiles.
+- The language switch is a button with a globe on every screen of the popup, named in the
+  other language. Do not move it into the settings: who needs it could not find it there.
+- The steps for Notion have pictures (`entrypoints/popup/guide.ts`), drawn in code so that they
+  come in both languages and show nobody's workspace. Keep their words the same as Notion's.
+- Tokens and shared parts live in `lib/ui/shared.css` and `lib/ui/parts.ts`. The menu, the
+  job status, the popup and the PDF page all use them; do not restyle one alone. Post
+  text is set in `--font-page`, everything else in `--font-ui`.
+- On X, one `Ribbon` (`lib/ui/ribbon.ts`) stays out from the menu to the result. Do not
+  bring back messages in a corner of the window.
+- Previews show text only. The privacy policy says images are fetched for exports.
 - Use transitions for states that can reverse, and support `prefers-reduced-motion`.
 - Preserve source image formats when requesting `pbs.twimg.com` originals.
 - Keep the Notion token in `browser.storage.local` so it survives Chrome restarts.

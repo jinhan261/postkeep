@@ -4,12 +4,15 @@ import { pageText } from '../i18n';
 import type { Preview } from '../preview';
 import { closeMenu, toggleMenu } from './menu';
 
-const root = () => document.querySelector('.xstash-menu')?.shadowRoot ?? null;
+const root = () => document.querySelector('.xstash-ribbon')?.shadowRoot ?? null;
+const choiceOf = (action: string) => root()!.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
+const press = (key: string, over: KeyboardEventInit = {}) => root()!.querySelector('.menu')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, ...over }));
 const open = (over: Partial<Parameters<typeof toggleMenu>[1]> = {}) => {
   const anchor = document.querySelector('button') as HTMLElement;
   const onSelect = vi.fn();
-  toggleMenu(anchor, { text: pageText('en'), formats: ['markdown'], threadLength: 1, preview: () => post(3), onSelect, ...over });
-  return { anchor, onSelect };
+  const onSettings = vi.fn();
+  toggleMenu(anchor, { text: pageText('en'), formats: ['markdown'], threadLength: 1, preview: () => post(3), onSelect, onSettings, ...over });
+  return { anchor, onSelect, onSettings };
 };
 const post = (images: number, over: Partial<Preview> = {}): Preview => (
   { author: { name: 'A', handle: 'a' }, title: '', text: 'Hello', contents: { images, videos: 0, posts: 0 }, ...over });
@@ -19,9 +22,9 @@ describe('save menu', () => {
 
   it('offers the enabled formats, in the chosen language', () => {
     open({ formats: ['markdown', 'notion'] });
-    expect([...root()!.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['Markdown', 'Notion']);
+    expect([...root()!.querySelectorAll('.choice b')].map((b) => b.textContent)).toEqual(['Folder', 'Notion']);
     expect(root()!.querySelector('[data-action="settings"]')!.getAttribute('aria-label')).toBe('Settings');
-    expect(root()!.querySelector('.root')!.textContent).not.toMatch(/\p{Script=Han}/u);
+    expect(root()!.querySelector('.slot')!.textContent).not.toMatch(/\p{Script=Han}/u);
   });
   it('closes when the button is pressed again', () => {
     const { anchor } = open();
@@ -38,7 +41,7 @@ describe('save menu', () => {
     expect(root()).not.toBeNull();
     top = 40;
     window.dispatchEvent(new Event('scroll'));
-    expect(root()!.querySelector<HTMLElement>('.root')!.style.top).toBe('78px');
+    expect(root()!.querySelector<HTMLElement>('.slot')!.style.top).toBe('73px');
     top = 200;
     window.dispatchEvent(new Event('scroll'));
     expect(root()).toBeNull();
@@ -50,7 +53,7 @@ describe('save menu', () => {
     expect(root()).toBeNull();
     document.body.append(anchor);
     open();
-    root()!.querySelector('.root')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    root()!.querySelector('.menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(root()).toBeNull();
   });
   it('offers the thread choice only when there is a thread, and passes it on', () => {
@@ -60,38 +63,71 @@ describe('save menu', () => {
     const { onSelect } = open({ threadLength: 3 });
     expect(root()!.querySelector('.thread')!.textContent).toContain('3 posts');
     root()!.querySelector<HTMLButtonElement>('[data-action="markdown"]')!.click();
-    expect(onSelect).toHaveBeenCalledWith('markdown', true);
+    expect(onSelect).toHaveBeenCalledWith('markdown', true, expect.anything());
+    expect(root()).not.toBeNull(); // the bookmark stays out for the progress
   });
   it('says what will be saved, and updates it when the thread choice changes', () => {
     open({ threadLength: 2, preview: (whole) => post(whole ? 5 : 1) });
-    const line = () => root()!.querySelector('.summary')!;
-    expect(line().textContent).toBe('Text, 5 images');
-    expect(root()!.querySelector('.leaf')!.hasAttribute('data-stack')).toBe(true);
+    const line = () => root()!.querySelector('.summary')!.textContent!.replaceAll('\u00a0', ' ');
+    expect(line()).toBe('Text, 5 images');
     const box = root()!.querySelector('input')!;
     box.checked = false;
     box.dispatchEvent(new Event('change'));
-    expect(line().textContent).toBe('Text, 1 image');
-    expect(root()!.querySelector('.leaf')!.hasAttribute('data-stack')).toBe(false);
+    expect(line()).toBe('Text, 1 image');
   });
-  it('warns when the post could not be read', () => {
-    open({ preview: () => null });
-    expect(root()!.querySelector('.summary.error')!.textContent).toBe('Nothing could be read. Reload the page.');
+  it('says what each format gives, for this post and this choice of posts', () => {
+    const contents = (over: object) => ({ images: 0, videos: 0, posts: 0, ...over });
+    open({ formats: ['markdown', 'pdf'], threadLength: 2, preview: (whole) => post(0, { contents: contents(whole ? { videos: 1 } : {}) }) });
+    const words = () => [...root()!.querySelectorAll('.choice span')].map((el) => [...el.children].map((e) => e.textContent).join(': '));
+    expect(words()).toEqual(['Folder: Markdown text and video', 'PDF: Videos become a cover and link']);
+    const box = root()!.querySelector('input')!;
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(words()).toEqual(['Markdown file: Text only', 'PDF: Laid out for printing']);
   });
-  it('shows the page itself, with a picture only when X already shows it', () => {
-    open({ preview: () => post(1, { title: '<b>Title</b>' }), picture: () => undefined });
-    expect(root()!.querySelector('.print')!.textContent).toBe('<b>Title</b>\nHello');
-    expect(root()!.querySelector('.print img')).toBeNull();
+  it('offers a reload instead of formats when the post could not be read', () => {
+    open({ preview: () => null, formats: ['markdown', 'pdf'] });
+    expect(root()!.querySelector('.ribbon')!.classList.contains('failed')).toBe(true);
+    expect(root()!.querySelector('.summary')!.textContent).toBe('Nothing could be read here');
+    expect([...root()!.querySelectorAll('.choice')].map((b) => b.textContent)).toEqual(['Reload page']);
+  });
+  it('takes the letter of a format, but leaves browser shortcuts alone', () => {
+    const { onSelect } = open({ formats: ['markdown', 'pdf'] });
+    press('p', { metaKey: true });
+    press('n'); // Notion is not on
+    expect(onSelect).not.toHaveBeenCalled();
+    press('p');
+    press('f'); // one choice is enough
+    expect(onSelect.mock.calls.map(([format]) => format)).toEqual(['pdf']);
+  });
+  it('takes the format under the pointer when a press on the button ends there', () => {
+    const { onSelect } = open({ held: true });
+    choiceOf('markdown').dispatchEvent(new Event('pointerup', { bubbles: true, composed: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+  it('stays open after a plain click, and closes when a press ends somewhere else', () => {
+    const { anchor, onSelect } = open({ held: true });
+    anchor.dispatchEvent(new Event('pointerup', { bubbles: true, composed: true }));
+    expect(root()).not.toBeNull();
     closeMenu();
-    open({ preview: () => post(1, { text: '' }), picture: () => 'https://pbs.twimg.com/media/A?name=small' });
-    expect(root()!.querySelector('.title')!.textContent).toBe('@a');
-    expect(root()!.querySelector<HTMLImageElement>('.print img')!.src).toContain('/media/A');
+    open({ held: true });
+    document.body.dispatchEvent(new Event('pointerup', { bubbles: true, composed: true }));
+    expect(root()).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
   });
-  it('explains a destination while it is pointed at', () => {
+  it('starts the keyboard at the first format, and shows no focus ring after a mouse click', () => {
+    open({ byKeyboard: true, threadLength: 2 });
+    expect(root()!.activeElement).toBe(choiceOf('markdown'));
+    closeMenu();
     open();
-    const tile = root()!.querySelector('[data-action="markdown"]')!;
-    tile.dispatchEvent(new Event('pointerenter'));
-    expect(root()!.querySelector('[data-hint] .hint')!.textContent).toBe('File with images, videos');
-    tile.dispatchEvent(new Event('pointerleave'));
-    expect(root()!.querySelector('[data-hint]')).toBeNull();
+    expect(root()!.activeElement).toBe(root()!.querySelector('.menu'));
+    press('ArrowDown');
+    expect(root()!.activeElement).toBe(choiceOf('markdown'));
+  });
+  it('puts itself away before the settings open', () => {
+    const { onSettings } = open();
+    choiceOf('settings').click();
+    expect(root()).toBeNull();
+    expect(onSettings).toHaveBeenCalledTimes(1);
   });
 });
