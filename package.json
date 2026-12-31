@@ -1,12 +1,12 @@
 {
-  "name": "xstash",
+  "name": "postkeep",
   "private": true,
   "description": "Export X posts and Articles to Markdown, PDF, or Notion.",
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "wxt",
@@ -19,6 +19,7 @@
     "check:store": "npm run check && npm run build:store"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "typescript": "^5.6.0",
     "vitest": "^4.1.10",
     "wxt": "0.20.27"
@@ -27,10 +28,10 @@
     "jszip": "3.10.1"
   },
   "overrides": {
-    "adm-zip": "0.6.0",
-    "brace-expansion": "1.1.16",
-    "esbuild": "0.28.1",
-    "shell-quote": "1.10.0",
+    "adm-zip": "0.6.1",
+    "brace-expansion": "1.1.22",
+    "esbuild": "0.28.2",
+    "shell-quote": "1.12.0",
     "tmp": "0.2.7",
     "uuid": "11.1.1"
   }

@@ -56,6 +56,17 @@ describe('renderNotion blocks', () => {
     expect(rt.length).toBe(3);
     expect(rt.every((r: any) => r.text.content.length <= 2000)).toBe(true);
   });
+  it('never cuts an emoji in half at the limit', () => {
+    const content = `${'字'.repeat(1999)}😀尾`;
+    const rt = renderNotion({ ...doc, blocks: [{ type: 'paragraph', runs: [{ content }] }] }).blocks[0].paragraph.rich_text;
+    expect(rt.map((r: any) => r.text.content)).toEqual(['字'.repeat(1999), '😀尾']);
+  });
+  it('records and states how many posts of a thread were saved', () => {
+    const thread = renderNotion({ ...doc, kind: 'thread', posts: 7 });
+    expect(thread.properties.Posts.number).toBe(7);
+    expect(txt(thread.blocks[0].paragraph.rich_text)).toContain('7 条');
+    expect(properties.Posts.number).toBeNull();
+  });
 });
 
 describe('renderNotion on the synthetic article fixture', () => {
@@ -97,7 +108,7 @@ describe('renderNotion edge cases', () => {
   });
   it('includes tweet_ref text and links the handle', () => {
     const { blocks } = renderNotion(base([{ type: 'tweet_ref', handle: 'quoted_author', url: 'https://x.com/quoted_author/status/9', text: 'hello' }]));
-    const rt = blocks[0].paragraph.rich_text;
+    const rt = blocks[0].quote.rich_text;
     expect(rt[0].text.link.url).toBe('https://x.com/quoted_author/status/9');
     expect(txt(rt)).toBe('引用 @quoted_author: hello');
   });
@@ -121,10 +132,38 @@ describe('renderNotion edge cases', () => {
   });
 });
 
+describe('renderNotion request limits', () => {
+  const base = (blocks: any[]): Document => ({
+    kind: 'article', meta: { id: '1', url: 'https://x.com/a/status/1', author: { name: 'A', handle: 'a' }, createdAt: '2026-01-01T00:00:00.000Z' }, blocks,
+  });
+  it('splits a paragraph with more than 100 styled pieces and keeps all its text', () => {
+    const runs = Array.from({ length: 130 }, (_, i) => ({ content: `w${i} `, bold: i % 2 === 0 }));
+    const { blocks } = renderNotion(base([{ type: 'paragraph', runs }]));
+    expect(blocks.map((b) => b.paragraph.rich_text.length)).toEqual([100, 30]);
+    expect(blocks.map((b) => txt(b.paragraph.rich_text)).join('')).toBe(runs.map((r) => r.content).join(''));
+  });
+  it('never nests more than 100 children and loses none of them', () => {
+    const items = Array.from({ length: 121 }, (_, i) => ({ type: 'list_item', ordered: false, depth: i ? 1 : 0, runs: [{ content: `${i}` }] }));
+    const { blocks } = renderNotion(base(items));
+    const nested = blocks.map((b) => b.bulleted_list_item.children?.length ?? 0);
+    expect(Math.max(...nested)).toBeLessThanOrEqual(100);
+    expect(blocks.length + nested.reduce((a, b) => a + b, 0)).toBe(121);
+  });
+  it('drops link targets Notion would reject but keeps the text', () => {
+    const { blocks } = renderNotion(base([{ type: 'paragraph', runs: [{ content: 'here', link: '/relative' }] }]));
+    expect(blocks[0].paragraph.rich_text[0].text).toEqual({ content: 'here', link: null });
+  });
+  it('turns an embedded Markdown table into a Notion table', () => {
+    const { blocks } = renderNotion(base([{ type: 'markdown', text: '| a | b |\n|---|---|\n| 1 | 2 |' }]));
+    expect(blocks[0].table.table_width).toBe(2);
+    expect(blocks[0].table.children).toHaveLength(2);
+  });
+});
+
 describe('DB_SCHEMA', () => {
   it('declares the expected properties', () => {
     expect(DB_SCHEMA.Title.title).toBeDefined();
-    expect(DB_SCHEMA.Type.select.options.map((o: any) => o.name)).toEqual(['tweet', 'article']);
+    expect(DB_SCHEMA.Type.select.options.map((o: any) => o.name)).toEqual(['tweet', 'article', 'thread']);
     expect(DB_SCHEMA.Likes.number).toBeDefined();
     expect(DB_SCHEMA.URL.url).toBeDefined();
   });

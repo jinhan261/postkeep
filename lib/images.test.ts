@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toOriginalImageUrl, posterForVideoThumb, gifMp4FromThumb } from './images';
-import { extFromMime, imageBasename } from './images';
+import { extFromMime, imageBasename, printImageUrl } from './images';
 
 describe('gifMp4FromThumb', () => {
   it('derives the .mp4 from an animated_gif poster thumb', () => {
@@ -50,5 +50,15 @@ describe('imageBasename', () => {
   });
   it('handles a video thumb path', () => {
     expect(imageBasename('https://pbs.twimg.com/tweet_video_thumb/XYZ.jpg?format=jpg&name=orig')).toBe('XYZ');
+  });
+});
+
+describe('printImageUrl', () => {
+  const remoteUrl = 'https://pbs.twimg.com/media/A?format=jpg&name=orig';
+  it('prints large photos at 300 dpi and keeps every pixel of long or small images', () => {
+    expect(printImageUrl({ remoteUrl, width: 4096, height: 2304 })).toBe('https://pbs.twimg.com/media/A?format=jpg&name=large');
+    expect(printImageUrl({ remoteUrl, width: 1080, height: 7000 })).toBe(remoteUrl);
+    expect(printImageUrl({ remoteUrl, width: 1200, height: 800 })).toBe(remoteUrl);
+    expect(printImageUrl({ remoteUrl })).toBe(remoteUrl); // size unknown
   });
 });

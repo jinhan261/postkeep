@@ -1,29 +1,70 @@
+import { browser } from 'wxt/browser';
 import { isTrustedNetTapMessage } from '@/lib/bridge';
-import { ingest } from '@/lib/collector';
-import { mountExportButtons } from '@/lib/ui';
-import { hasPrivacyConsent } from '@/lib/settings';
+import { clearCollected, ingest } from '@/lib/collector';
+import { handleProgress, runExport } from '@/lib/export';
+import { extractStatusId } from '@/lib/ids';
+import type { PageInfoReply, PageRequest, ProgressMessage } from '@/lib/messages';
+import { previewOf } from '@/lib/preview';
+import { resolveDocument, threadLength } from '@/lib/resolve';
+import { getPagePreferences, hasPrivacyConsent, onPrivacyConsentChange } from '@/lib/settings';
+import { mountExportButtons, pagePost } from '@/lib/ui/button';
 
 export default defineContentScript({
   matches: ['*://x.com/*', '*://twitter.com/*'],
   // document_start so the MAIN-world fetch tap is installed BEFORE X issues its
-  // (often very early) TweetResultByRestId/TweetDetail requests. At document_idle
+  // (often very early) post requests (`WANTED` in lib/bridge.ts). At document_idle
   // X has frequently already fetched & cached an Article, so the tap missed it.
   runAt: 'document_start',
   async main() {
-    // Do not inspect page/network content until the user has accepted the disclosure.
-    if (!await hasPrivacyConsent()) return;
-    const origin = window.location.origin;
-    // Register the listener first so no early captured messages are missed.
-    window.addEventListener('message', (e) => {
-      if (!isTrustedNetTapMessage(e, window, origin)) return;
-      const { url, body } = e.data;
-      ingest(url, body);
-    });
-    injectScript('/net-tap.js', { keepInDom: true });
+    let active = false;
+    let tapInstalled = false;
+    let unmount: (() => void) | null = null;
 
-    // The export buttons need the DOM body; mount once it exists.
-    const mount = () => mountExportButtons();
-    if (document.body) mount();
-    else document.addEventListener('DOMContentLoaded', () => mount(), { once: true });
+    const start = () => {
+      if (active) return;
+      active = true;
+      if (!tapInstalled) {
+        tapInstalled = true;
+        const origin = window.location.origin;
+        // Register the listener first so no early captured messages are missed.
+        window.addEventListener('message', (e) => {
+          if (active && isTrustedNetTapMessage(e, window, origin)) ingest(e.data.body, extractStatusId(location.pathname) ?? undefined);
+        });
+        void injectScript('/net-tap.js', { keepInDom: true });
+      }
+      // The export buttons need the DOM body; mount once it exists.
+      const mount = () => { if (active) unmount ??= mountExportButtons(); };
+      if (document.body) mount();
+      else document.addEventListener('DOMContentLoaded', mount, { once: true });
+    };
+    const stop = () => {
+      active = false;
+      unmount?.();
+      unmount = null;
+      clearCollected();
+    };
+
+    /** Popup requests about the post this page shows. */
+    const answer = async (request: PageRequest): Promise<unknown> => {
+      const post = active ? pagePost() : null;
+      if (!post) return null;
+      if (request.type === 'xstash:page-info') {
+        const doc = resolveDocument(post.id, post.article, request.thread);
+        return (doc ? { preview: previewOf(doc), kind: doc.kind, threadLength: threadLength(post.id) } : { loading: true }) satisfies PageInfoReply;
+      }
+      void runExport(request.action, { ...post, wholeThread: request.thread });
+      return true;
+    };
+    browser.runtime.onMessage.addListener((message: PageRequest | ProgressMessage, _sender, sendResponse) => {
+      if (message?.type === 'xstash:progress') { handleProgress(message); return undefined; }
+      if (!message?.type?.startsWith('xstash:page-')) return undefined;
+      answer(message as PageRequest).then(sendResponse, () => sendResponse(null));
+      return true;
+    });
+
+    // Do not inspect page/network content until the user has accepted the disclosure, and
+    // stop as soon as they withdraw it. Neither needs a page reload.
+    onPrivacyConsentChange((consented) => (consented ? start() : stop()));
+    if (await hasPrivacyConsent()) start();
   },
 });

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are applied to the latest released version of XStash and the default branch.
+Security fixes are applied to the latest released version of Postkeep and the default branch.
 
 ## Reporting a vulnerability
 
@@ -18,4 +18,4 @@ Do not include real Notion tokens or another person's private X content in a rep
 
 ## Security model
 
-XStash has no backend and ships no remote executable code. Markdown and PDF are generated locally. The optional Notion token is stored in Chrome extension-local storage and sent only to Notion for user-requested validation or export. See [docs/privacy.html](docs/privacy.html) for the complete data-handling policy.
+Postkeep has no backend and ships no remote executable code. Markdown and PDF are generated locally. The optional Notion token is stored in Chrome extension-local storage and sent only to Notion when the user connects, checks the connection, or exports. Disconnecting deletes it. See [docs/privacy.html](docs/privacy.html) for the complete data-handling policy.

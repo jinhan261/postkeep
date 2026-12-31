@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isArticleCodeBlock, parseStatsLabel } from './dom-fallback';
+import { isArticleCodeBlock } from './dom-fallback';
+import { parseStatsLabel } from './dom-shared';
 
 describe('parseStatsLabel', () => {
   it('parses a Chinese action-bar aria-label', () => {

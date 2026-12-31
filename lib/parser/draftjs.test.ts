@@ -91,3 +91,35 @@ describe('contentStateToBlocks', () => {
     }]);
   });
 });
+
+describe('embedded Article content is never dropped silently', () => {
+  const atomic = (value: any, media: any[] = [], lookup?: (id: string) => any) => contentStateToBlocks({
+    blocks: [{ type: 'atomic', text: ' ', entityRanges: [{ offset: 0, length: 1, key: 0 }] }],
+    entityMap: [{ key: '0', value }],
+  }, media, lookup);
+  const photo = (id: string) => ({ media_id: id, media_info: { original_img_url: `https://pbs.twimg.com/media/${id}.jpg` } });
+
+  it('keeps every image of a group', () => {
+    const blocks = atomic({ type: 'MEDIA', data: { mediaItems: [{ mediaId: 'a' }, { mediaId: 'b' }] } }, [photo('a'), photo('b')]);
+    expect(blocks.map((b: any) => b.media.remoteUrl)).toEqual([
+      'https://pbs.twimg.com/media/a?format=jpg&name=orig', 'https://pbs.twimg.com/media/b?format=jpg&name=orig',
+    ]);
+  });
+  it('keeps a video as its still plus the best mp4', () => {
+    const [block] = atomic({ type: 'MEDIA', data: { mediaItems: [{ mediaId: 'v' }] } }, [{ media_id: 'v', media_info: {
+      preview_image: { original_img_url: 'https://pbs.twimg.com/amplify_video_thumb/v.jpg' },
+      variants: [{ content_type: 'video/mp4', bit_rate: 1, url: 'low.mp4' }, { content_type: 'video/mp4', bit_rate: 9, url: 'high.mp4' }],
+    } }]) as any[];
+    expect(block.media.videoUrl).toBe('high.mp4');
+  });
+  it('keeps tables and embedded posts, with the text of posts already loaded', () => {
+    expect(atomic({ type: 'MARKDOWN', data: { markdown: '| a |\n|---|\n| 1 |' } })).toEqual([{ type: 'markdown', text: '| a |\n|---|\n| 1 |' }]);
+    expect(atomic({ type: 'TWEET', data: { tweetId: '5' } })).toEqual([{ type: 'tweet_ref', handle: '', url: 'https://x.com/i/status/5' }]);
+    const loaded = { __typename: 'Tweet', rest_id: '5', core: { user_results: { result: { core: { screen_name: 'bob' } } } }, legacy: { full_text: 'hi' } };
+    expect(atomic({ type: 'TWEET', data: { tweetId: '5' } }, [], () => loaded)).toEqual([{ type: 'tweet_ref', handle: 'bob', url: 'https://x.com/bob/status/5', text: 'hi' }]);
+  });
+  it('marks anything it does not understand', () => {
+    expect(atomic({ type: 'SOMETHING_NEW', data: {} })).toEqual([{ type: 'unsupported', label: 'something_new' }]);
+    expect(atomic({ type: 'MEDIA', data: { mediaItems: [{ mediaId: 'gone' }] } })).toEqual([{ type: 'unsupported', label: 'media' }]);
+  });
+});

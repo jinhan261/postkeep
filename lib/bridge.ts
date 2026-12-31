@@ -1,7 +1,7 @@
 export const TAG = 'xstash-net-tap';
 
 /** GraphQL operations whose responses carry the tweet/article data we want. */
-export const WANTED = /\/graphql\/[^/]+\/(TweetResultByRestId|TweetDetail)\b/;
+export const WANTED = /\/graphql\/[^/]+\/(TweetResultByRestId|TweetDetail|ArticleByTweetId)\b/;
 
 export interface NetTapMessage { source: typeof TAG; url: string; body: string; }
 

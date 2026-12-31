@@ -12,7 +12,7 @@ export default defineUnlistedScript(() => {
     const res = await origFetch.apply(this, args as any);
     try {
       const input = args[0] as any;
-      const url = typeof input === 'string' ? input : (input?.url ?? '');
+      const url: string = typeof input === 'string' ? input : (input?.url ?? input?.href ?? '');
       if (url && WANTED.test(url)) {
         res.clone().text().then((b) => post(url, b)).catch(() => {});
       }

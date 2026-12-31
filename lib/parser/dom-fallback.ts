@@ -1,27 +1,17 @@
 import type { Document, Block, Inline } from '../model';
 import { toOriginalImageUrl, gifMp4FromThumb } from '../images';
+import { isNewMarkup } from '../x-page';
+import { parseNewPage } from './dom-new';
+import { mediaBlocks, parseStatsLabel, postTextRuns, unsupported } from './dom-shared';
+import { splitParagraphs } from './richtext';
+import { statusUrl } from './shared';
 
 /**
  * DOM fallback: build a Document from the RENDERED page when the network tap captured
  * nothing usable (X serves already-viewed content from local cache with 0 network
- * requests). Lossy + coupled to X's current markup — the captured-JSON path is preferred.
+ * requests). Lossy + coupled to X's markup — the captured-JSON path is preferred. This file reads
+ * X's older web client; `dom-new.ts` reads the one that replaces it.
  */
-
-/** Parse X's action-bar aria-label ("168 回复、1169 次转帖、4571 喜欢、5941 书签、989087 次观看"). */
-export function parseStatsLabel(label: string): { likes?: number; retweets?: number; replies?: number; bookmarks?: number; views?: number } {
-  const pick = (re: RegExp) => {
-    const m = (label || '').match(re);
-    return m ? Number(m[1].replace(/[,，]/g, '')) : undefined;
-  };
-  // `[\s次条]*` skips the interstitial in zh like "1169 次转帖" / "989087 次观看".
-  return {
-    replies: pick(/([\d,，]+)[\s次条]*(?:回复|repl)/i),
-    retweets: pick(/([\d,，]+)[\s次条]*(?:转帖|转推|repost|retweet)/i),
-    likes: pick(/([\d,，]+)[\s次条]*(?:喜欢|like)/i),
-    bookmarks: pick(/([\d,，]+)[\s次条]*(?:书签|bookmark)/i),
-    views: pick(/([\d,，]+)[\s次条]*(?:观看|view)/i),
-  };
-}
 
 function parseStats(article: HTMLElement) {
   const g = [...article.querySelectorAll<HTMLElement>('div[role="group"]')]
@@ -39,6 +29,16 @@ function parseAuthor(article: HTMLElement, fallbackHandle: string) {
 }
 
 const sig = (o: Inline) => `${o.bold}|${o.italic}|${o.link ?? ''}`;
+
+/** A link preview can be rebuilt from the page; a poll or any other card is marked instead of vanishing. */
+function cardBlock(card: HTMLElement): Block {
+  const poll = card.matches('[data-testid="cardPoll"]') || card.querySelector('[data-testid="cardPoll"]');
+  const link = poll ? null : [...card.querySelectorAll<HTMLAnchorElement>('a[href]')]
+    .find((a) => /^https?:\/\//.test(a.getAttribute('href') ?? ''));
+  if (!link) return unsupported(poll ? 'poll' : 'card');
+  const title = (link.getAttribute('aria-label') || card.innerText || card.textContent || '').trim().split('\n')[0].trim();
+  return { type: 'card', url: link.href, title: title || undefined };
+}
 
 /** Build inline runs from a rendered block, reading bold/italic from computed style and links from <a>. */
 function inlineRuns(container: HTMLElement): Inline[] {
@@ -76,8 +76,7 @@ function articleBlocks(rv: HTMLElement): Block[] {
     const thumb = img && /pbs\.twimg\.com/.test(img.src) ? img.src
       : (vid?.poster && /pbs\.twimg\.com/.test(vid.poster) ? vid.poster : '');
     if (thumb) {
-      // animated_gif/video → keep the static poster as the frame + the playable .mp4.
-      blocks.push({ type: 'image', media: { remoteUrl: toOriginalImageUrl(thumb), videoUrl: gifMp4FromThumb(thumb) } });
+      blocks.push(...mediaBlocks(thumb));
       continue;
     }
     // Draft.js renders each block's [data-block] element AS its type tag (h2/blockquote/li/div).
@@ -95,7 +94,12 @@ function articleBlocks(rv: HTMLElement): Block[] {
       continue;
     }
     const runs = inlineRuns(b);
-    if (!runs.length) continue;
+    if (!runs.length) {
+      // Draft.js renders embeds as <figure> or <section>; an empty text block is only spacing.
+      if (b.querySelector('hr')) blocks.push({ type: 'divider' });
+      else if (/^(?:FIGURE|SECTION)$/.test(tag)) blocks.push(unsupported('embed'));
+      continue;
+    }
     if (tag === 'H1') blocks.push({ type: 'heading', level: 1, runs });
     else if (tag === 'H2') blocks.push({ type: 'heading', level: 2, runs });
     else if (/^H[3-6]$/.test(tag)) blocks.push({ type: 'heading', level: 3, runs });
@@ -108,9 +112,14 @@ function articleBlocks(rv: HTMLElement): Block[] {
   return blocks;
 }
 
-/** Parse a Document from the rendered DOM of a tweet/article. Returns null if nothing usable. */
-export function parseDomFallback(article: HTMLElement, id: string): Document | null {
+/**
+ * Parse a Document from the rendered DOM of a tweet/article. Returns null if nothing usable.
+ * `isPagePost` is true when `id` is the post the page is about; only then may the page-level
+ * Article body be used, so replies below an Article never inherit its text.
+ */
+export function parseDomFallback(article: HTMLElement, id: string, isPagePost = true): Document | null {
   if (!article) return null;
+  if (isNewMarkup(article)) return parseNewPage(article, id);
   const time = article.querySelector('time')?.getAttribute('datetime');
   const createdAt = time && !Number.isNaN(Date.parse(time))
     ? new Date(time).toISOString()
@@ -118,10 +127,10 @@ export function parseDomFallback(article: HTMLElement, id: string): Document | n
   const handleFromLink = article.querySelector<HTMLAnchorElement>('a[href*="/status/"]')
     ?.getAttribute('href')?.match(/^\/([^/]+)\/status\//)?.[1] || '';
   const author = parseAuthor(article, handleFromLink);
-  const meta = { id, url: `https://x.com/${author.handle}/status/${id}`, author, createdAt, stats: parseStats(article) };
+  const meta = { id, url: statusUrl(author.handle, id), author, createdAt, stats: parseStats(article) };
 
   const rv = article.querySelector<HTMLElement>('[data-testid="twitterArticleRichTextView"]')
-    || document.querySelector<HTMLElement>('[data-testid="twitterArticleRichTextView"]');
+    || (isPagePost ? document.querySelector<HTMLElement>('[data-testid="twitterArticleRichTextView"]') : null);
   if (rv) {
     const title = (article.querySelector<HTMLElement>('[data-testid="twitter-article-title"]')
       || document.querySelector<HTMLElement>('[data-testid="twitter-article-title"]'))?.innerText?.trim();
@@ -130,22 +139,43 @@ export function parseDomFallback(article: HTMLElement, id: string): Document | n
     return { kind: 'article', meta, title: title || undefined, blocks };
   }
 
-  // tweet
-  const blocks: Block[] = [];
-  const textEl = article.querySelector<HTMLElement>('[data-testid="tweetText"]');
-  if (textEl) { const runs = inlineRuns(textEl); if (runs.length) blocks.push({ type: 'paragraph', runs }); }
+  // Post. A quoted post is rendered inside the same <article> as a role="link" card.
+  const quote = article.querySelector<HTMLElement>('div[role="link"]:has([data-testid="User-Name"])');
+  const own = <T extends HTMLElement>(selector: string): T[] =>
+    [...article.querySelectorAll<T>(selector)].filter((el) => !quote?.contains(el));
+
+  const textEl = own('[data-testid="tweetText"]')[0];
+  const blocks: Block[] = textEl ? splitParagraphs(postTextRuns(textEl)) : [];
   const seen = new Set<string>();
-  for (const img of article.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img')) {
-    if (!/pbs\.twimg\.com/.test(img.src) || seen.has(img.src)) continue;
-    seen.add(img.src);
-    blocks.push({ type: 'image', media: { remoteUrl: toOriginalImageUrl(img.src), videoUrl: gifMp4FromThumb(img.src) } });
+  const addImage = (src: string | undefined) => {
+    if (!src || !/pbs\.twimg\.com/.test(src) || seen.has(src)) return;
+    seen.add(src);
+    blocks.push(...mediaBlocks(src));
+  };
+  for (const img of own<HTMLImageElement>('[data-testid="tweetPhoto"] img')) addImage(img.src);
+  for (const video of own<HTMLVideoElement>('video')) addImage(video.getAttribute('poster') ?? undefined);
+  if (!seen.size && own('[data-testid="videoPlayer"]').length) blocks.push(unsupported('video'));
+
+  const cards = own('[data-testid="card.wrapper"],[data-testid="cardPoll"]');
+  for (const card of cards) {
+    if (!cards.some((other) => other !== card && other.contains(card))) blocks.push(cardBlock(card));
   }
-  for (const vid of article.querySelectorAll<HTMLVideoElement>('video')) {
-    const p = vid.poster;
-    if (!p || !/pbs\.twimg\.com/.test(p) || seen.has(p)) continue;
-    seen.add(p);
-    blocks.push({ type: 'image', media: { remoteUrl: toOriginalImageUrl(p), videoUrl: gifMp4FromThumb(p) } });
+
+  if (quote) {
+    const quotedAuthor = parseAuthor(quote, '');
+    const quotedText = quote.querySelector<HTMLElement>('[data-testid="tweetText"]');
+    const quotedImages = [...quote.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img')]
+      .filter((img) => /pbs\.twimg\.com/.test(img.src))
+      .map((img) => ({ remoteUrl: toOriginalImageUrl(img.src), videoUrl: gifMp4FromThumb(img.src) }));
+    blocks.push({
+      type: 'tweet_ref',
+      handle: quotedAuthor.handle,
+      url: quotedAuthor.handle ? `https://x.com/${quotedAuthor.handle}` : meta.url,
+      ...(quotedText ? { text: postTextRuns(quotedText).map((r) => r.content).join('').trim() } : {}),
+      ...(quotedImages.length ? { media: quotedImages } : {}),
+    });
   }
   if (!blocks.length && !author.handle) return null;
-  return { kind: 'tweet', meta, blocks };
+  const truncated = own('[data-testid="tweet-text-show-more-link"]').length > 0;
+  return { kind: 'tweet', meta, blocks, ...(truncated ? { truncated } : {}) };
 }
