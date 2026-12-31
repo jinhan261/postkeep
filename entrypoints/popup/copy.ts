@@ -4,7 +4,7 @@ import type { Language } from '@/lib/i18n';
 const zh = {
   settings: '设置', back: '返回',
   welcomeTitle: '把 X 上的\n好内容，存成\n自己的文件',
-  welcomeLead: '打开帖子或长文，点分享旁边的按钮，抽出这条书签。',
+  welcomeLead: '帖子、长文、图片和视频都能存。打开一条内容，点分享旁边的按钮，抽出这条书签。',
   formatsTitle: '保存方式',
   folder: '文件夹', folderDesc: '文字存成 Markdown，图片和视频放在旁边；只有文字时就是一个文件',
   pdfDesc: '排好版的文档，视频换成封面和链接',
@@ -69,7 +69,7 @@ const zh = {
 const en: typeof zh = {
   settings: 'Settings', back: 'Back',
   welcomeTitle: 'Keep the\nbest of X as\nyour own files',
-  welcomeLead: 'Open a post or Article, and pull this bookmark out of the button beside Share.',
+  welcomeLead: 'Save posts, Articles, images and videos. Open one, and pull this bookmark out of the button beside Share.',
   formatsTitle: 'Save as',
   folder: 'Folder', folderDesc: 'Text as Markdown, with images and videos beside it. Text alone is a single file.',
   pdfDesc: 'Laid out for reading. Videos become a cover and a link.',

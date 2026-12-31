@@ -7,8 +7,8 @@
 <h1 align="center">Postkeep</h1>
 
 <p align="center">
-  将 X 帖子与长文保存为 Markdown、PDF 或 Notion。<br>
-  Save X posts and Articles as Markdown, PDF, or Notion pages.
+  保存 X 上的帖子、长文、图片和视频：存成文件夹、PDF，或放进您的 Notion。<br>
+  Save posts, Articles, images and videos from X to a folder, a PDF, or your own Notion workspace.
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 # 中文
 
-Postkeep（原名 XStash）是一款免费、开源的 Chrome MV3 扩展。打开单条 X 帖子或长文详情页，点击分享按钮旁的 Postkeep 标记，即可导出为 Markdown、包含完整图片的 PDF，或保存到您自己的 Notion 工作区。
+Postkeep（原名 XStash）是一款免费、开源的 Chrome MV3 扩展。打开单条 X 帖子或长文详情页，点击分享按钮旁的 Postkeep 标记，就能把文字、原图和视频存进一个文件夹，生成包含完整图片的 PDF，或保存到您自己的 Notion 工作区。
 
 ## 核心特点
 
@@ -60,8 +60,8 @@ Postkeep 只处理您当前打开的单条帖子或长文详情页，例如 `x.c
 - Google Chrome 112 或更高版本
 
 ```bash
-git clone https://github.com/jinhan261/xstash.git
-cd xstash
+git clone https://github.com/jinhan261/postkeep.git
+cd postkeep
 npm install
 npm run build
 ```
@@ -171,7 +171,7 @@ Postkeep 是独立项目，与 X Corp. 或 Notion 没有隶属、授权或赞助
 
 # English
 
-Postkeep (formerly XStash) is a free, open-source Chrome MV3 extension. Open an individual X post or Article detail page and use the Postkeep mark beside the Share button to export it as Markdown, an image-complete PDF, or a page in your own Notion workspace.
+Postkeep (formerly XStash) is a free, open-source Chrome MV3 extension. Open an individual X post or Article detail page and use the Postkeep mark beside the Share button to save its text, original images, and videos in one folder, as an image-complete PDF, or as a page in your own Notion workspace.
 
 ## Highlights
 
@@ -203,8 +203,8 @@ Requirements:
 - Google Chrome 112 or newer
 
 ```bash
-git clone https://github.com/jinhan261/xstash.git
-cd xstash
+git clone https://github.com/jinhan261/postkeep.git
+cd postkeep
 npm install
 npm run build
 ```

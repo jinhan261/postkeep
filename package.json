@@ -1,7 +1,7 @@
 {
   "name": "postkeep",
   "private": true,
-  "description": "Export X posts and Articles to Markdown, PDF, or Notion.",
+  "description": "Save posts, Articles, images and videos from X to a folder, a PDF, or your own Notion workspace.",
   "type": "module",
   "version": "1.1.0",
   "license": "MIT",
