@@ -3,7 +3,7 @@ import { countContents, plainText, type Document } from './model';
 /** What a post will look like once it is saved, short enough to show before saving it. */
 export interface Preview {
   author: { name: string; handle: string };
-  /** Only an Article has a title of its own. */
+  /** Only an Article has a title of its own, or a thread that begins with one. */
   title: string;
   /** The beginning of the text. */
   text: string;

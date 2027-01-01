@@ -115,6 +115,7 @@ describe('docTitle (raw, unsanitized)', () => {
   });
   it('returns the article title unmodified (keeps ASCII punctuation)', () => {
     expect(docTitle(base({ kind: 'article', title: 'A/B: test' }))).toBe('A/B: test');
+    expect(docTitle(base({ kind: 'thread', title: 'A/B: test' }))).toBe('A/B: test');
   });
   it('returns the tweet first sentence', () => {
     expect(docTitle(base({ blocks: [{ type: 'paragraph', runs: [{ content: '第一句。第二句。' }] }] }))).toBe('第一句');

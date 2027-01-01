@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearCollected, ingest } from './collector';
+import { docBaseName } from './naming';
+import { renderMarkdown } from './render/markdown';
 import { resolveDocument, threadLength } from './resolve';
 
 const post = (id: string, author: string, legacy: any = {}) => ({
@@ -33,5 +35,46 @@ describe('resolveDocument', () => {
     expect(doc).toMatchObject({ kind: 'thread', posts: 3, meta: { id: '2' } });
     expect(doc.blocks.filter((b) => b.type === 'tweet_ref')).toHaveLength(1);
     expect(doc.blocks.filter((b) => b.type === 'divider')).toHaveLength(2);
+  });
+
+  describe('an Article that its author replied to', () => {
+    const article = (title: string, cover: string, text?: string) => ({
+      article: { article_results: { result: {
+        title,
+        cover_media: { media_info: { original_img_url: `https://pbs.twimg.com/media/${cover}.jpg`, original_img_width: 1500, original_img_height: 600 } },
+        ...(text ? { content_state: { blocks: [{ type: 'unstyled', text, inlineStyleRanges: [], entityRanges: [] }], entityMap: [] } } : {}),
+      } } },
+    });
+    const cover = (name: string) => ({ remoteUrl: expect.stringContaining(`/media/${name}`) });
+
+    it('keeps its title and cover, and is named after its title', () => {
+      ingest(JSON.stringify([
+        { ...post('20', 'kim'), ...article('My whole process (13 steps)', 'COVER', 'Everyone thinks it is solved. It is not.') },
+        post('21', 'kim', answers('20', 'kim')),
+      ]));
+      for (const id of ['20', '21']) {
+        const doc = resolveDocument(id, null, true)!;
+        expect(doc).toMatchObject({ kind: 'thread', posts: 2, title: 'My whole process (13 steps)', coverImage: cover('COVER') });
+        expect(doc.truncated).toBeUndefined();
+        expect(docBaseName(doc)).toBe('My whole process 13 steps');
+        expect(renderMarkdown(doc)).toContain('# My whole process (13 steps)');
+      }
+    });
+    it('shows the title and cover of one further down, and says when its text is missing', () => {
+      ingest(JSON.stringify([
+        post('30', 'lee'),
+        { ...post('31', 'lee', answers('30', 'lee')), ...article('Part two', 'TWO', 'More.') },
+        { ...post('32', 'lee', answers('31', 'lee')), ...article('Part three', 'THREE') },
+      ]));
+      const doc = resolveDocument('30', null, true)!;
+      expect(doc.title).toBeUndefined();
+      expect(docBaseName(doc)).toBe('text 30');
+      expect(doc.blocks).toMatchObject([
+        { type: 'paragraph' },
+        { type: 'divider' }, { type: 'heading', runs: [{ content: 'Part two' }] }, { type: 'image', media: cover('TWO') }, { type: 'paragraph' },
+        { type: 'divider' }, { type: 'heading', runs: [{ content: 'Part three' }] }, { type: 'image', media: cover('THREE') },
+      ]);
+      expect(doc.truncated).toBe(true);
+    });
   });
 });

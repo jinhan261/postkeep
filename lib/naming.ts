@@ -66,9 +66,9 @@ export function firstSentence(text: string, max = 60): string {
   return truncate(s, max).trim();
 }
 
-/** The raw display title: article title, else the post's first sentence (NOT filename-sanitized). */
+/** The raw display title: that of the Article, also when a thread begins with one, else the post's first sentence (NOT filename-sanitized). */
 export function docTitle(doc: Document): string {
-  return (doc.kind === 'article' ? (doc.title ?? '') : firstSentence(firstTextBlock(doc))).trim();
+  return (doc.title || (doc.kind === 'article' ? '' : firstSentence(firstTextBlock(doc)))).trim();
 }
 
 /** A title that is never empty, for window titles and database rows. */
