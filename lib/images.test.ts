@@ -4,8 +4,8 @@ import { extFromMime, imageBasename, printImageUrl } from './images';
 
 describe('gifMp4FromThumb', () => {
   it('derives the .mp4 from an animated_gif poster thumb', () => {
-    expect(gifMp4FromThumb('https://pbs.twimg.com/tweet_video_thumb/HJ6SbMRbQAAkkNo.jpg'))
-      .toBe('https://video.twimg.com/tweet_video/HJ6SbMRbQAAkkNo.mp4');
+    expect(gifMp4FromThumb('https://pbs.twimg.com/tweet_video_thumb/EXAMPLEgif12345.jpg'))
+      .toBe('https://video.twimg.com/tweet_video/EXAMPLEgif12345.mp4');
   });
   it('returns undefined for a normal media image', () => {
     expect(gifMp4FromThumb('https://pbs.twimg.com/media/ABC123.jpg')).toBeUndefined();
@@ -46,7 +46,7 @@ describe('extFromMime', () => {
 
 describe('imageBasename', () => {
   it('extracts the pbs media id', () => {
-    expect(imageBasename('https://pbs.twimg.com/media/HK7IQ9vaoAAc_9d?format=jpg&name=orig')).toBe('HK7IQ9vaoAAc_9d');
+    expect(imageBasename('https://pbs.twimg.com/media/EXAMPLEphoto_1d?format=jpg&name=orig')).toBe('EXAMPLEphoto_1d');
   });
   it('handles a video thumb path', () => {
     expect(imageBasename('https://pbs.twimg.com/tweet_video_thumb/XYZ.jpg?format=jpg&name=orig')).toBe('XYZ');

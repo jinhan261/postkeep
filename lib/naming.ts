@@ -41,7 +41,7 @@ const LETTER = '[\\p{sc=Latin}\\p{sc=Cyrl}\\p{sc=Grek}\\d]';
 /** Marks that belong to a word (3.5, 1,000, GPT-5, don't, 100%, C#), or else any punctuation. */
 const PUNCTUATION = new RegExp(`((?<=${LETTER})['’.\\-_&@](?=${LETTER})|(?<=\\d),(?=\\d)|(?<=${LETTER})[%#])|[\\p{P}~～｜|\`^]`, 'gu');
 
-/** A title for the name of a file or folder, without punctuation: 孔子没想到； becomes 孔子没想到. */
+/** A title for the name of a file or folder, without punctuation: 雨停了； becomes 雨停了. */
 const withoutPunctuation = (title: string) => title.replace(PUNCTUATION, (_, ofWord?: string) => ofWord ?? ' ').replace(/\s+/g, ' ').trim();
 
 function firstTextBlock(doc: Document): string {

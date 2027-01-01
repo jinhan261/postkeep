@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDomFallback } from './dom-fallback';
 
-const ID = '2136752346109804941';
+const ID = '1900000000000000004';
 const media = (name: string) => `<img src="https://pbs.twimg.com/media/${name}?format=jpg&name=large">`;
 const post = (handle: string, id: string, inner: string) => `<article><div data-post-avatar><img alt="@${handle}" src="https://pbs.twimg.com/profile_images/1/${handle}.jpg"></div>
   <a href="/${handle}"><div dir="auto">${handle.toUpperCase()}</div></a><span dir="ltr">@${handle}</span>${inner}<a href="/${handle}/status/${id}">12月25日</a>

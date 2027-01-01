@@ -67,9 +67,9 @@ describe('docBaseName', () => {
   });
   const named = (text: string) => docBaseName(base({ blocks: [{ type: 'paragraph', runs: [{ content: text }] }] }));
   it('leaves punctuation out, at the end and in between', () => {
-    expect(named('孔子没想到；\n两千年后')).toBe('孔子没想到');
-    expect(named('这次旅行没用 Muse 害我多花了钱……')).toBe('这次旅行没用 Muse 害我多花了钱');
-    expect(named('“开源”，《红色警戒》类——作品（一）：')).toBe('开源 红色警戒 类 作品 一');
+    expect(named('雨停了；\n出门散步')).toBe('雨停了');
+    expect(named('今天用 Example 写完了周报……')).toBe('今天用 Example 写完了周报');
+    expect(named('“示例”，《第一章》类——作品（一）：')).toBe('示例 第一章 类 作品 一');
     expect(named('He said: "Really" (yes)!')).toBe('He said Really yes');
     expect(named('- @dotey: #AI 工具~')).toBe('dotey AI 工具');
     expect(docBaseName(base({ kind: 'article', title: 'A/B: test!' }))).toBe('A B test');
