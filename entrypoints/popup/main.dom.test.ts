@@ -103,6 +103,13 @@ describe('popup', () => {
     await openPopup();
     await vi.waitFor(() => expect($('emptyTitle').textContent).toBe('Reload this page'));
   });
+  it('starts in English, also in a Chinese browser', async () => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
+    state.sync = {};
+    await openPopup();
+    expect($('enable').textContent).toBe('Agree and enable');
+    expect($('welcome').querySelector('.language')!.textContent).toBe('中文');
+  });
   it('switches the language on every screen, with a button named in the other language', async () => {
     const button = (view: string) => $(view).querySelector<HTMLElement>('.language')!;
     delete state.sync.privacyConsentVersion;

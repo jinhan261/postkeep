@@ -40,12 +40,16 @@ export interface PagePreferences {
   filenameStyle: FilenameStyle;
 }
 
+let lastLanguage: Language = 'en';
+/** The language last read, for when the storage can no longer be reached. */
+export const knownLanguage = (): Language => lastLanguage;
+
 /** Read only non-sensitive preferences; safe to call from an X content script. */
 export async function getPagePreferences(): Promise<PagePreferences> {
   const synced = await browser.storage.sync.get(['exportFormats', 'uiLanguage', 'markdownFrontmatter', 'filenameStyle']) as Settings;
   return {
     formats: resolveExportFormats(synced),
-    lang: resolveLanguage(synced.uiLanguage),
+    lang: (lastLanguage = resolveLanguage(synced.uiLanguage)),
     frontmatter: synced.markdownFrontmatter === true,
     filenameStyle: FILENAME_STYLES.find((style) => style === synced.filenameStyle) ?? 'title',
   };

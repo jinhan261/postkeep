@@ -37,7 +37,7 @@ Postkeep（原名 XStash）是一款免费、开源的 Chrome MV3 扩展。打�
 - **Notion**：在您指定的父页面下创建并复用 `Postkeep Archive` 数据库。图片会上传到您的工作区，原帖删除后仍可查看；重复保存同一条内容时只更新互动数据；如果之前只存了单条或较少的串帖，会提示您保存更完整的一份。
 - **帖子、串帖与长文**：支持普通帖子、长帖、作者的连续串帖和 X Articles，包括标题、列表、表格、投票、链接卡片、被引用的帖子、封面图、正文图片和代码块。导出回复时会附上它回复的帖子。无法导出的内容会在文件中标出。
 - **本地优先**：Markdown 与 PDF 在浏览器本地生成，Postkeep 没有开发者运营的数据服务器。
-- **中英双语与深色模式**：界面支持简体中文、英文，并自动适配浅色或深色主题。
+- **中英双语与深色模式**：界面默认是英文，点右上角的 **中文** 就能切换，之后会一直记住；自动适配浅色或深色主题。
 
 Postkeep 只处理您当前打开的单条帖子或长文详情页，例如 `x.com/<user>/status/<id>`。它不会抓取首页时间线，也不执行批量采集。串帖只包含页面已经加载的帖子，文件开头会写明包含几条；想要更多，请先向下滚动页面。
 
@@ -180,7 +180,7 @@ Postkeep (formerly XStash) is a free, open-source Chrome MV3 extension. Open an 
 - **Notion** — creates and reuses a `Postkeep Archive` database under the parent page you select. Images are uploaded to your workspace, so they survive the original post being deleted. Saving the same post again only refreshes its stats. If you had saved only one post, or fewer posts, of a thread, Postkeep offers to save the fuller one.
 - **Posts, threads, and Articles** — handles standard posts, long posts, an author's own threads, and X Articles with headings, lists, tables, polls, link cards, quoted posts, covers, body images, and code blocks. A reply is exported with the post it answers. Anything that cannot be exported is marked in the file.
 - **Local-first** — Markdown and PDF are generated in your browser. Postkeep operates no developer-controlled data server.
-- **Bilingual and theme-aware UI** — includes English and Simplified Chinese, with automatic light and dark styling.
+- **Bilingual and theme-aware UI** — starts in English; the button at the top right switches to Simplified Chinese and back. Light and dark styling is automatic.
 
 Postkeep intentionally supports the individual post and Article detail pages you open, such as `x.com/<user>/status/<id>`. It does not scrape the home timeline or perform bulk capture. A thread includes only the posts already loaded on the page, and the file says how many; scroll down the page first to include more.
 

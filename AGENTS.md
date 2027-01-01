@@ -78,6 +78,7 @@ submission remains external. Do not expand the feature scope unless requested.
 - Settings are plain rows grouped by distance, without cards or tiles.
 - The language switch is a button with a globe on every screen of the popup, named in the
   other language. Do not move it into the settings: who needs it could not find it there.
+  Postkeep starts in English whatever the browser's language is; the owner asked for that.
 - The steps for Notion have pictures (`entrypoints/popup/guide.ts`), drawn in code so that they
   come in both languages and show nobody's workspace. Keep their words the same as Notion's.
 - Tokens and shared parts live in `lib/ui/shared.css` and `lib/ui/parts.ts`. The menu, the

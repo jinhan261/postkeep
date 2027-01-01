@@ -1,4 +1,4 @@
-import { pdfText, resolveLanguage } from '@/lib/i18n';
+import { pdfText } from '@/lib/i18n';
 import { docBaseName } from '@/lib/naming';
 import { printImageUrl } from '@/lib/images';
 import { collectMedia } from '@/lib/model';
@@ -6,6 +6,7 @@ import { fetchImage, fetchImages, type ImageData } from '@/lib/net';
 import { readPdfJob, type PdfJob } from '@/lib/pdf-job';
 import { renderPdfBody, type LoadedImage, type LoadedImages } from '@/lib/render/pdf';
 import { isLongImage, sliceOffsets } from '@/lib/render/slices';
+import { getPagePreferences } from '@/lib/settings';
 import { ribbon, status, tint, type StatusAction, type StatusContent } from '@/lib/ui/parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -115,4 +116,4 @@ async function show({ doc, lang }: PdfJob): Promise<void> {
 
 const job = await readPdfJob(new URLSearchParams(location.search).get('job') ?? '');
 if (job) await show(job);
-else say({ kind: 'error', message: pdfText(resolveLanguage()).expired });
+else say({ kind: 'error', message: pdfText((await getPagePreferences()).lang).expired });

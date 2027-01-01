@@ -3,7 +3,7 @@ import { extractStatusId, isDetailPath, isMediaViewerPath } from '../ids';
 import { openSettings, reloadNeeded, runExport } from '../export';
 import { previewOf } from '../preview';
 import { resolveDocument, threadLength } from '../resolve';
-import { getPagePreferences } from '../settings';
+import { getPagePreferences, knownLanguage } from '../settings';
 import { actionBar, findBarePost, findPosts, postId, shareButton } from '../x-page';
 import { JobStatus } from './job-status';
 import { closeMenu, toggleMenu } from './menu';
@@ -48,7 +48,7 @@ async function openMenu(button: HTMLElement, article: HTMLElement, fallbackId: s
   const id = (article.tagName === 'ARTICLE' ? postId(article) : extractStatusId(location.pathname)) ?? fallbackId;
   let prefs;
   try { prefs = await getPagePreferences(); } catch {
-    const text = pageText(document.documentElement.lang.startsWith('zh') ? 'zh' : 'en');
+    const text = pageText(knownLanguage());
     new JobStatus(text, reloadNeeded(text), new Ribbon(() => button));
     return;
   }

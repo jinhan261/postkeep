@@ -20,7 +20,7 @@ vi.mock('wxt/browser', () => ({
 
 import { browser } from 'wxt/browser';
 import {
-  getSettings, getPagePreferences, setSettings, disconnectNotion, parseNotionId, hasPrivacyConsent, needsNewConsent,
+  getSettings, getPagePreferences, knownLanguage, setSettings, disconnectNotion, parseNotionId, hasPrivacyConsent, needsNewConsent,
   resolveExportFormats, restrictLocalSettingsAccess, PRIVACY_CONSENT_VERSION,
 } from './settings';
 
@@ -113,6 +113,22 @@ describe('settings round-trip', () => {
   it('stores the selected export formats in sync settings', async () => {
     await setSettings({ exportFormats: ['markdown', 'notion'] });
     expect((await getSettings()).exportFormats).toEqual(['markdown', 'notion']);
+  });
+});
+
+describe('language', () => {
+  it('is English until someone chooses Chinese, whatever the browser speaks', async () => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
+    expect((await getPagePreferences()).lang).toBe('en');
+    synced.uiLanguage = 'zh';
+    expect((await getPagePreferences()).lang).toBe('zh');
+  });
+  it('is remembered for when the storage can no longer be reached', async () => {
+    synced.uiLanguage = 'zh';
+    await getPagePreferences();
+    vi.mocked(browser.storage.sync.get).mockRejectedValueOnce(new Error('Extension context invalidated.'));
+    await expect(getPagePreferences()).rejects.toThrow();
+    expect(knownLanguage()).toBe('zh');
   });
 });
 

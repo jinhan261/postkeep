@@ -1,10 +1,7 @@
 export type Language = 'zh' | 'en';
 
-/** The saved choice wins; otherwise follow the browser. */
-export function resolveLanguage(saved?: string, browserLanguage = globalThis.navigator?.language ?? 'en'): Language {
-  if (saved === 'zh' || saved === 'en') return saved;
-  return /^zh\b/i.test(browserLanguage) ? 'zh' : 'en';
-}
+/** English until someone chooses Chinese, whatever the language of the browser. */
+export const resolveLanguage = (saved?: string): Language => saved === 'zh' ? 'zh' : 'en';
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Keep numbers and their units on one line. */

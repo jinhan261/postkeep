@@ -3,7 +3,7 @@ import { pageText, type Language, type PageText } from './i18n';
 import { sendToBackground, type DownloadResult, type PageAction, type ProgressMessage } from './messages';
 import { docBaseName } from './naming';
 import { resolveDocument } from './resolve';
-import { getPagePreferences, type PagePreferences } from './settings';
+import { getPagePreferences, knownLanguage, type PagePreferences } from './settings';
 import { JobStatus, type JobAction, type JobContent } from './ui/job-status';
 import { buttonOf, markKept } from './ui/post-button';
 import { Ribbon } from './ui/ribbon';
@@ -118,7 +118,7 @@ export async function runExport(action: PageAction, target: ExportTarget, { forc
   let prefs: PagePreferences;
   try { prefs = await getPagePreferences(); } catch {
     // Storage is unavailable only when this page outlived an extension update.
-    const text = pageText(document.documentElement.lang.startsWith('zh') ? 'zh' : 'en');
+    const text = pageText(knownLanguage());
     new JobStatus(text, reloadNeeded(text), ribbon);
     return;
   }
